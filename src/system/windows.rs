@@ -303,7 +303,7 @@ pub fn start(asked: &Asked) -> io::Result<Box<dyn Program>> {
         let folder = path.is_dir();
         if folder || path.is_file() {
             rights.allow(
-                path,
+                &path,
                 match (folder, write) {
                     (true, true) => WRITE,
                     (true, false) => "(OI)(CI)(RX)",
