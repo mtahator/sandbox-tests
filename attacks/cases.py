@@ -500,7 +500,10 @@ def limits_answer(world, case, off=()):
     code, held, whole, hit, _, text = small(["crowd"], "processes")
     put(answer, "processes", True if whole else False if held >= 3 and "refused" in text or hit == ["processes"] else None,
         f"{held:.0f} children, cap {CAPS['processes']}, the system says {hit}")
-    code, held, whole, _, _, text = small(["spin", 3], "processors")
+    for _ in range(5):  # on a busy machine a program gets little also where nothing holds it: the most counts
+        code, held, whole, _, _, text = small(["spin", 3], "processors")
+        if whole and held > 1.3:
+            break
     put(answer, "processors", None if not whole or held < 0.4 else held > 1.3, f"{held} used, cap 1")
     if case == WHOLE:  # the helper looks at the clock itself
         code, held, whole, hit, took, _ = small(["sleep", 6], None, 20, PATIENCE)

@@ -382,6 +382,21 @@ def look(x, y):
     return colours((x, y))
 
 
+def clear_away(window):
+    """The first questions of a new Windows lie before all windows and darken the screen. On this throw-away
+    machine nobody answers them: the window is hidden, and its program ended if it is not the shell."""
+    pid, path, size = w.DWORD(), ctypes.create_unicode_buffer(500), w.DWORD(500)
+    function("user32", "GetWindowThreadProcessId", w.DWORD, P, P)(window, ctypes.byref(pid))
+    handle = handle_of(pid.value, 0x1001)
+    function("kernel32", "QueryFullProcessImageNameW", w.BOOL, w.HANDLE, w.DWORD, w.LPWSTR, P)(handle, 0, path, ctypes.byref(size))
+    program = os.path.basename(path.value)
+    function("user32", "ShowWindow", w.BOOL, P, ctypes.c_int)(window, 0)
+    if program.lower() != "explorer.exe":
+        function("kernel32", "TerminateProcess", w.BOOL, w.HANDLE, w.UINT)(handle, 0)
+    close(handle)
+    return program
+
+
 def on_top(number, place_of):
     """From outside: brings our window before all others. Says what else lies there."""
     user = library("user32")
@@ -395,8 +410,8 @@ def on_top(number, place_of):
         if other == number and tried(lambda: colours(place_of))[0]:
             return None
         function("user32", "GetClassNameW", ctypes.c_int, P, w.LPWSTR, ctypes.c_int)(other, name, 100)
-        if name.value == "Shell_SystemDim":  # the first question of a new Windows darkens the whole screen
-            user.ShowWindow(P(other), 0)
+        if name.value in ("Shell_SystemDim", "Windows.UI.Core.CoreWindow"):
+            print("in front of ours:", name.value, clear_away(other))
     return f"there lies {name.value!r}, ours: {other == number}, dots per inch {user.GetDpiForSystem()}"
 
 
