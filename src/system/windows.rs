@@ -940,8 +940,7 @@ impl Screen {
         // names of the desktops. Two runs at once can leave each other short texts there. The mark is the same for all runs,
         // since the rights of a station that is there already are not changed by the call.
         let rights = Security::new(&format!(
-            "D:P(A;;GA;;;{me})(A;;{:#x};;;{station_mark})",
-            station_rights()
+            "D:P(A;;GA;;;{me})(A;;{STATION_RIGHTS:#x};;;{station_mark})"
         ))?;
         // SAFETY: rights that live until the call is over; the same for the desktop below. The station of this
         // program is changed for one call and put back; no other thread makes windows.
