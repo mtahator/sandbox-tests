@@ -1,6 +1,6 @@
 # What the program is built with
 
-No source file of another project lies in this repository. Cargo fetches these packages, at the versions and checksums of `Cargo.lock`:
+No source file of another project lies in this repository. The rules for macOS (`src/system/macos.sb`) and the way to use them were written by us after reading those of [openai/codex](https://github.com/openai/codex) (Apache-2.0), which name [Chromium](https://chromium.googlesource.com/chromium/src/) (BSD-3-Clause) as their own model. Cargo fetches these packages, at the versions and checksums of `Cargo.lock`:
 
 | Package | Licence | In the program or for building and tests |
 |---|---|---|

@@ -920,6 +920,15 @@ fn own_account() -> io::Result<String> {
     text_of(sid)
 }
 
+#[cfg(not(test))]
+fn station_rights() -> u32 {
+    0x20002
+}
+#[cfg(test)]
+fn station_rights() -> u32 {
+    tests::STATION.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// A window station that is never shown and a desktop in it for one run.
 struct Screen {
     name: String,
@@ -934,7 +943,10 @@ impl Screen {
         // the desktop. Therefore a run gets no more than the look at its attributes: not the clipboard, not
         // the common table of texts, not the pictures. The mark is the same for all runs,
         // since the rights of a station that is there already are not changed by the call.
-        let rights = Security::new(&format!("D:P(A;;GA;;;{me})(A;;0x20002;;;{station_mark})"))?;
+        let rights = Security::new(&format!(
+            "D:P(A;;GA;;;{me})(A;;{:#x};;;{station_mark})",
+            station_rights()
+        ))?;
         // SAFETY: rights that live until the call is over; the same for the desktop below. The station of this
         // program is changed for one call and put back; no other thread makes windows.
         unsafe {
@@ -1269,6 +1281,58 @@ fn other(why: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> io::Error 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+
+    pub(super) static STATION: AtomicU32 = AtomicU32::new(0x20002);
+
+    #[test]
+    #[ignore = "measures on a throw-away machine"]
+    fn measure_station() -> io::Result<()> {
+        let python = PathBuf::from(std::env::var("QL_PYTHON").map_err(io::Error::other)?);
+        let library = python.parent().unwrap_or(Path::new("")).to_owned();
+        for rights in [
+            0x20002, 0x20003, 0x20006, 0x2000A, 0x20012, 0x20022, 0x20042, 0x20102, 0x20202,
+            0x20023, 0x20026, 0x20122, 0x20222, 0x20123, 0x20323, 0x20327,
+        ] {
+            STATION.store(rights, Relaxed);
+            for what in ["ctypes, ctypes.wintypes", "ssl", "asyncio, multiprocessing"] {
+                let folder = tempfile::tempdir()?;
+                for part in ["out", "tmp"] {
+                    std::fs::create_dir(folder.path().join(part))?;
+                }
+                let libraries = [library.clone()];
+                let args = ["-c".to_owned(), format!("import {what}; print('good')")];
+                let mut program = start(&Asked {
+                    folder: folder.path(),
+                    program: &python,
+                    args: &args,
+                    env: vec![],
+                    libraries: &libraries,
+                    limits: crate::words::Limits {
+                        wall_ms: 30_000,
+                        memory_bytes: 1 << 30,
+                        cpus: 1.0,
+                        processes: 8,
+                        disk_bytes: 1 << 24,
+                    },
+                })?;
+                let lines = program.output();
+                program.wake()?;
+                let end = program.wait(Duration::from_secs(30))?;
+                program.stop()?;
+                let mut text = String::new();
+                if let Some((_, mut errors)) = lines {
+                    drop(program);
+                    let _ = io::Read::read_to_string(&mut errors, &mut text);
+                }
+                println!(
+                    "MEASURE {rights:#x} {what}: {end:?} {}",
+                    text.lines().last().unwrap_or("")
+                );
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn arguments_come_out_as_they_went_in() -> io::Result<()> {

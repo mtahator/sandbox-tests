@@ -8,6 +8,7 @@ One rule: **a new version starts as "not proven" everywhere, and each system get
 |---|---|---|
 | Windows (AppContainer, job, desktop) | Microsoft, by the person's own updates | Nothing to ship. After a new build of Windows the place says "not proven" there until the tests have run on it |
 | Bubblewrap, systemd, Linux | The distribution | Nothing to ship. `check` tries it at every start |
+| Seatbelt, `sandbox-exec` (macOS) | Apple, by the person's own updates | Nothing to ship. `check` tries it at every start. A new **main** version of macOS (15, 26) says "not proven" until the tests have run on it; a small update does not, so run the tests again when one comes out |
 | `windows-sys`, `winapi-util`, `rustix`, `serde`, `serde_json` | Their projects | A new number in `Cargo.toml` and `Cargo.lock` |
 | `ql-place` itself | We | A new version |
 | All of one system's part | – | Another file behind `src/system/mod.rs`. Nothing else knows what stands below |

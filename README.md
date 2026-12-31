@@ -10,9 +10,13 @@ A small program that runs one other program in a safe place: no network, only th
 |---|---|---|
 | Windows 10 and 11 | A less-privileged AppContainer, a job object, a window station and desktop of its own, a token that can only refuse. All of it is Windows itself; no administrator, account, service or firewall rule | border |
 | Linux, x86-64 | The system's [Bubblewrap](https://github.com/containers/bubblewrap), a scope of the user's systemd, a filter for system calls | separation |
-| macOS | Nothing yet. The program says that it is not ready | none |
+| macOS, by its main version | Rules of Seatbelt that refuse everything they do not name, through the system's `sandbox-exec`; a guard that ends the run if the helper is killed | separation |
 
-Where the place cannot be made, or the limits of memory and processes (on Windows also of processors) cannot be read back, nothing runs. A limit of processors that Linux does not hold is reported as `none`. There is no way around that and no switch for it.
+Where the place cannot be made, or the limits of memory and processes (on Windows also of processors) cannot be read back, nothing runs. A limit of processors that Linux does not hold is reported as `none`.
+
+**macOS holds less.** It has nothing that keeps a group of processes together. Memory and processes are looked at about a hundred times a second, and a run that uses more is ended (`watched`); for a moment it can use more. Processors are not limited at all (`none`), a run only gets less right to them. Apple calls `sandbox-exec` deprecated and does not document its language of rules, so an update of macOS may change it; it still ships, and `openai/codex` and Chromium build on the same rules.
+
+ There is no way around that and no switch for it.
 
 ## Use
 
