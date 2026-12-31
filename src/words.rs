@@ -118,6 +118,8 @@ pub struct Check {
     pub version: u32,
     /// The version of this program.
     pub program: &'static str,
+    /// Number of its code, as `proven.json` names it.
+    pub code: &'static str,
     /// The system, as `proven.json` names it.
     pub system: String,
     /// The place can be made here. If not, nothing starts.
@@ -126,7 +128,7 @@ pub struct Check {
     pub why_not: Option<String>,
     /// Memory of the computer.
     pub memory_bytes: u64,
-    /// The attack tests have passed on this system with this version. Until then no code of an agent runs.
+    /// The attack tests have passed on this system with this very code. Until then no code of an agent runs.
     pub proven: bool,
     /// A build for trials. The app must refuse it.
     pub trial: bool,

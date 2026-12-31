@@ -37,8 +37,15 @@ pub fn name() -> String {
             .find_map(|l| l.strip_prefix(key))
             .map_or("unknown", |v| v.trim_matches('"'))
     };
+    // Windows runs a Linux inside itself: another kernel, and the disks of Windows are there. It is a system of its own.
+    let kernel = fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
+    let within = if kernel.to_lowercase().contains("microsoft") {
+        "wsl-"
+    } else {
+        ""
+    };
     format!(
-        "{}-{}-{}",
+        "{within}{}-{}-{}",
         of("ID="),
         of("VERSION_ID="),
         std::env::consts::ARCH

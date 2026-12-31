@@ -3,13 +3,13 @@
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
-use crate::asks::{Asks, Next};
+use crate::asks::{self, Answer, Reader};
 use crate::disk::{self, FILES, FLOOR, Written};
 use crate::output::{CLOSES, KEPT, keep};
-use crate::proven::proven;
+use crate::proven::{CODE, proven};
 use crate::system::{self, Asked, Counted, Program};
 use crate::words::{
     Check, Do, End, Held, HeldLimits, LimitName, Limits, Reason, Run, Say, Usage, VERSION, Who,
@@ -20,6 +20,11 @@ use crate::words::{
 const STEP: Duration = Duration::from_millis(50);
 /// Between two looks at the disk. What is written in between is the overshoot.
 const MEASURE: Duration = Duration::from_millis(500);
+/// Between two looks at what is still free on the disk.
+const LOOK: Duration = Duration::from_millis(100);
+/// Without a word from the looks at the disk for so long, a run is ended: what it writes is not known, and perhaps
+/// it holds up the look itself.
+const SILENT: [Duration; 2] = [Duration::from_secs(60), Duration::from_secs(10)];
 /// So many looks at the disk one after the other must fail before a run is ended for it: files come and go.
 const BLIND: u32 = 3;
 /// Between two lines about the usage.
@@ -38,6 +43,7 @@ pub fn check() -> Check {
     Check {
         version: VERSION,
         program: env!("CARGO_PKG_VERSION"),
+        code: CODE,
         proven: proven(&system),
         system,
         ready: ready.is_ok(),
@@ -245,7 +251,7 @@ fn begin(
     let mut watch = Watch {
         run,
         began,
-        asks: Asks::new(&run.folder),
+        open: vec![],
         usage: Usage::default(),
         others: program.others(),
         files: 0,
@@ -274,7 +280,8 @@ fn begin(
 struct Watch<'a> {
     run: &'a Run,
     began: Instant,
-    asks: Asks,
+    /// Requests without an answer.
+    open: Vec<u32>,
     usage: Usage,
     /// Folders beside those of the run that it can write to.
     others: Vec<PathBuf>,
@@ -287,7 +294,7 @@ struct Watch<'a> {
 
 /// Measures the disk again and again until nobody listens. On a thread of its own: many files take long,
 /// and the clock and a stop must not wait for them.
-fn measuring(run: PathBuf, others: Vec<PathBuf>) -> io::Result<Receiver<(Written, bool)>> {
+fn measuring(run: PathBuf, others: Vec<PathBuf>) -> io::Result<Receiver<Written>> {
     let (tx, rx) = channel();
     std::thread::Builder::new().spawn(move || {
         while tx.send(measure(&run, &others)).is_ok() {
@@ -297,22 +304,25 @@ fn measuring(run: PathBuf, others: Vec<PathBuf>) -> io::Result<Receiver<(Written
     Ok(rx)
 }
 
-fn measure(run: &Path, others: &[PathBuf]) -> (Written, bool) {
-    let full = system::free(run).map_or(true, |free| free < FLOOR);
-    (disk::written(run, others, FILES), full)
+/// Looks at what is free apart from that: a walk through many files takes too long for it.
+fn filling(run: PathBuf) -> io::Result<Receiver<bool>> {
+    let (tx, rx) = channel();
+    std::thread::Builder::new().spawn(move || {
+        while tx.send(full(&run)).is_ok() {
+            std::thread::sleep(LOOK);
+        }
+    })?;
+    Ok(rx)
 }
 
-/// Copies a fetched file beside the answer, which goes on when that is done.
-fn bring(from: PathBuf, to: PathBuf, answer: (u32, serde_json::Value), done: Sender<Brought>) {
-    // Without a thread the answer is lost with `done`, and the run waits for it until its time is over.
-    let _ = std::thread::Builder::new().spawn(move || {
-        let copied = fs::copy(from, to).map(|_| ());
-        let _ = done.send((answer.0, answer.1, copied));
-    });
+fn measure(run: &Path, others: &[PathBuf]) -> Written {
+    disk::written(run, others, FILES)
 }
 
-/// Number, answer, and whether its file is there.
-type Brought = (u32, serde_json::Value, io::Result<()>);
+/// Whether almost nothing is free on the disk of the run any more, or nobody knows.
+fn full(run: &Path) -> bool {
+    system::free(run).map_or(true, |free| free < FLOOR)
+}
 
 fn over(limit: LimitName, what: &str) -> End {
     End {
@@ -341,7 +351,8 @@ impl Watch<'_> {
         let closed = program.stop();
         let counted = program.counted();
         self.count(counted);
-        self.found(measure(&self.run.folder, &self.others));
+        self.found(&measure(&self.run.folder, &self.others));
+        self.full |= full(&self.run.folder);
         if self.unseen > 0 {
             // Nothing changes there any more: looking again would not help.
             self.unseen = BLIND;
@@ -367,11 +378,24 @@ impl Watch<'_> {
         say: &mut dyn FnMut(Say),
     ) -> End {
         let mut told = Instant::now();
-        let measured = match measuring(self.run.folder.clone(), self.others.clone()) {
-            Ok(measured) => measured,
-            Err(e) => return End::new(Reason::Launch, format!("The disk cannot be watched: {e}")),
+        let folder = &self.run.folder;
+        // Everything that opens what the program can reach has a thread of its own. This loop holds the clock and
+        // the stop, so it must never wait for a file.
+        let threads = || -> io::Result<_> {
+            let measured = measuring(folder.clone(), self.others.clone())?;
+            let asked = Reader::new(folder).listen()?;
+            Ok((
+                measured,
+                filling(folder.clone())?,
+                asked,
+                asks::post(folder)?,
+            ))
         };
-        let (done, brought) = channel::<Brought>();
+        let (measured, filled, asked, (answers, wrong)) = match threads() {
+            Ok(all) => all,
+            Err(e) => return End::new(Reason::Launch, format!("The run cannot be watched: {e}")),
+        };
+        let mut heard = [Instant::now(); 2];
         loop {
             match program.wait(STEP) {
                 // Where the memory is only watched, a program can be over before the watch has seen it.
@@ -394,11 +418,14 @@ impl Watch<'_> {
             }
             match from.try_recv() {
                 Ok(Do::Answer { n, answer, file }) => {
-                    if let Some(file) = file {
-                        bring(file, self.asks.data(n), (n, answer), done.clone());
-                    } else {
-                        let _ = done.send((n, answer, Ok(())));
-                    }
+                    let Some(at) = self.open.iter().position(|open| *open == n) else {
+                        return End::new(
+                            Reason::Asked,
+                            format!("An answer went wrong: nobody waits for answer {n}"),
+                        );
+                    };
+                    self.open.swap_remove(at);
+                    let _ = answers.send(Answer { n, answer, file });
                 }
                 Ok(Do::Stop | Do::Run(_)) => {
                     return End::new(Reason::Asked, "It was stopped, as you asked.");
@@ -409,31 +436,42 @@ impl Watch<'_> {
                 }
                 Err(TryRecvError::Empty) => {}
             }
-            for (n, answer, copied) in brought.try_iter() {
-                let answer = match copied {
-                    Ok(()) => answer,
-                    Err(_) => serde_json::json!({ "error":
-                        { "kind": "not_available", "message": "The file could not be brought." } }),
-                };
-                if let Err(e) = self.asks.answer(n, &answer) {
-                    return End::new(Reason::Asked, format!("An answer went wrong: {e}"));
-                }
+            if let Ok(e) = wrong.try_recv() {
+                return End::new(Reason::Asked, format!("An answer went wrong: {e}"));
             }
             if self.began.elapsed() >= Duration::from_millis(self.run.limits.wall_ms) {
                 return over(LimitName::WallMs, "time");
             }
-            match self.asks.look() {
-                Ok(Next::Ask(n, request)) => say(Say::Ask { n, request }),
-                Ok(Next::Nothing | Next::Refused(_)) => {}
-                Err(e) => {
-                    return End::new(
-                        Reason::Asked,
-                        format!("An answer could not be written: {e}"),
-                    );
+            for (n, request) in asked.try_iter() {
+                match request {
+                    Ok(request) => {
+                        self.open.push(n);
+                        say(Say::Ask { n, request });
+                    }
+                    Err(why) => {
+                        let answer = asks::refusal("bad_input", why);
+                        let _ = answers.send(Answer {
+                            n,
+                            answer,
+                            file: None,
+                        });
+                    }
                 }
             }
             for found in measured.try_iter() {
-                self.found(found);
+                self.found(&found);
+                heard[0] = Instant::now();
+            }
+            for full in filled.try_iter() {
+                self.full = full;
+                heard[1] = Instant::now();
+            }
+            if heard
+                .iter()
+                .zip(SILENT)
+                .any(|(at, most)| at.elapsed() > most)
+            {
+                self.unseen = BLIND;
             }
             if let Some(end) = self.passed() {
                 return end;
@@ -446,10 +484,9 @@ impl Watch<'_> {
         }
     }
 
-    fn found(&mut self, (written, full): (Written, bool)) {
+    fn found(&mut self, written: &Written) {
         self.files = self.files.max(written.files);
         self.unseen = written.bytes.map_or(self.unseen + 1, |_| 0);
-        self.full = full;
         let peak = &mut self.usage.disk_peak_bytes;
         *peak = written.bytes.map_or(*peak, |bytes| bytes.max(*peak));
     }

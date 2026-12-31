@@ -30,7 +30,7 @@ else:
 
 def name():
     told = helper.check()
-    return f"ql-place {told['program']} on {told['system']}"
+    return f"ql-place {told['program']} (code {told['code']}) on {told['system']}"
 
 
 def ready():

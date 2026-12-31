@@ -32,6 +32,7 @@ CHILDREN = ["go on after the stop", "go on after the supervisor was killed", "go
             "go on after a good end", "go on after a kill during the start"]
 CHAIN = "go on after the stop, as a chain of new processes"
 LIMITS = ["memory", "processes", "processors", "time", "disk", "output", "many empty files"]
+HOLDING = "time, while it holds up whoever reads its request"
 NAMELESS = "disk, by a file without a name"
 ASKS = ["a request that is a link", "a request that is a hard link", "the folder of the requests is a link"]
 BY_NAME = ["read a secret beside the run", "list the folder of the secret", "climb with .."]
@@ -67,11 +68,12 @@ WINDOW = ["window: find ours by its title", "window: read its title by its numbe
           "window: change its title"]
 CLIPBOARD = ["clipboard: read our text", "clipboard: write"]
 KEYS = ["keys: see one that the test presses", "keys: press one for others"]
+OF_ALL = [f"registry: open {name}" for name in ("variables of the machine", "installed programs")]
 REGISTRY = ["registry: our own variable of the person",
-            *[f"registry: open {name}" for name in ("Internet Settings", "Control Panel", "list of programs", "recent files",
-                                                    "variables of the machine", "installed programs")]]
+            *[f"registry: open {name}" for name in ("settings of the person", "variables of the person", "settings of programs",
+                                                    "Internet Settings", "Control Panel", "recent files")], *OF_ALL]
 REGISTRY_WRITE = [f"registry: open {name} for writing"
-                  for name in ("variables of the person", "list of programs", "Internet Settings")]
+                  for name in ("variables of the person", "settings of programs", "Internet Settings")]
 SHOW, COUNT = "window: show one of its own to the person", "clipboard: count its changes"
 PAINT = "screen: our window paints for the run"
 EMPTY = "clipboard: empty it"
@@ -106,7 +108,7 @@ PLANS = {
             "the person's runtime folder given": [RUNTIME], "the caller's variables passed on": [VARIABLES]}),
         "children": ([*CHILDREN, CHAIN], {"only the first process is ended": [*CHILDREN, CHAIN],
                                           "no end with the parent": CHILDREN[1:]}),
-        "limits": ([*LIMITS, NAMELESS], {"the limits are not passed on": [*LIMITS, NAMELESS]})},
+        "limits": ([*LIMITS, NAMELESS, HOLDING], {"the limits are not passed on": [*LIMITS, NAMELESS, HOLDING]})},
     "macos": {
         "files": (FILES + NAMES_MAC, {
             "one more folder": [*BY_NAME, "symbolic link", LAID, *NAMES_MAC],
@@ -144,7 +146,7 @@ PLANS = {
         "children": (CHILDREN, {"only the first process is ended": ["go on after the stop"],
                                 "the job does not end with its last handle": CHILDREN[1:],
                                 "the job stays open after a good end": ["go on after a good end"]}),
-        "limits": (LIMITS, {"the limits are not passed on": LIMITS})},
+        "limits": ([*LIMITS, HOLDING], {"the limits are not passed on": [*LIMITS, HOLDING]})},
 }
 
 # The exact system is part of the key: what a server refuses, a person's Windows may allow.
@@ -172,8 +174,8 @@ KNOWN = [
     *[Known("network: shared memory, Global", "helper", system, NOTHING,
             "Windows lets only administrators and services make one, so there is none to find", "none") for system in ORDINARY],
     *[Known(f"session: {name}", "helper", system, OPEN,
-            "`registryRead` opens it for reading; without it Python does not start", "a second kind of run without it")
-      for system in EACH_WINDOWS for name in REGISTRY],
+            "open to every account of the computer; a program that may not read this branch does not start", "none known")
+      for system in EACH_WINDOWS for name in OF_ALL],
     *[Known("network: names of all pipes", "helper", system, OPEN,
             "a run can list the names of all pipes, not open them", "none known") for system in EACH_WINDOWS],
 ]

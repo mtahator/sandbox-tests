@@ -2,13 +2,13 @@
 
 A small program that runs one other program in a safe place: no network, only the folders it was given, limits for time, memory, processors, processes and disk, and an end that takes everything with it. It speaks with its caller in lines of JSON, so a crash or a hang here never touches the caller.
 
-**State: proven on six systems** by [one run of the attack tests](https://github.com/mtahator/sandbox-tests/actions/runs/53036496738) on one version of the code: Ubuntu 22.04 (x86-64), Windows Server 2022 and 2025 (x86-64), Windows 11 build 26200 (arm64), macOS 15 (Apple and Intel processors). On each Windows an administrator and an ordinary account were tried. On every other system, also **another build of Windows 11 or one on x86-64**, the program refuses code of an agent until the same tests are green there ([`attacks`](attacks/README.md)). Attacks that are known to stay open, and those that prove nothing, stand in `KNOWN` of [`expected.py`](attacks/expected.py).
+**State: being tested again after a change.** `proven.json` is empty until the attack tests are green on the new code, and until then the program refuses code of an agent everywhere ([`attacks`](attacks/README.md)). Attacks that are known to stay open, and those that prove nothing, stand in `KNOWN` of [`expected.py`](attacks/expected.py).
 
 ## What stands below
 
 | System | Made of | Kind |
 |---|---|---|
-| Windows 10 and 11 | A less-privileged AppContainer, a job object, a window station and desktop of its own, a token that can only refuse. All of it is Windows itself; no administrator, account, service or firewall rule | border |
+| Windows 10 and 11 | A less-privileged AppContainer, a job object, a window station and desktop of its own, a token that can only refuse and opens nothing that is open to the person alone. All of it is Windows itself; no administrator, account, service or firewall rule | border |
 | Linux, x86-64 | The system's [Bubblewrap](https://github.com/containers/bubblewrap), a scope of the user's systemd, a filter for system calls | separation |
 | macOS, by its main version | Rules of Seatbelt that refuse everything they do not name, through the system's `sandbox-exec`; a guard that ends the run if the helper is killed | separation |
 
@@ -43,7 +43,7 @@ Each `run` line is one line; it is broken here to be read. The full list is [`sr
 **The end.** When the caller goes away, the run ends. When the helper is killed, Windows closes the job and Bubblewrap dies with its parent, so the program ends too.
 
 ## What it changes on Windows
-A profile of the run's identity (a folder below `%LOCALAPPDATA%\Packages` and its entry in the person's registry), removed at the end or by `clean`; rights of that identity on the run's own folder, taken back at the end; and a reading right for one mark on each folder in `libraries`, which stays. After a killed helper, rights of its dead identity may stay on that run's own folder.
+A profile of the run's identity (a folder below `%LOCALAPPDATA%\Packages` and its entry in the person's registry), removed at the end or by `clean`; rights of that identity on the run's own folder, taken back at the end; and a reading right on each folder in `libraries` for a mark of our own and for the name `DIALUP` (whoever signed in through a telephone line), which stays. The run's own folder is open to that name too while it runs: the program may open only what is open to it, to everyone or to all users, and so not the person's settings. After a killed helper, rights of its dead identity may stay on that run's own folder.
 
 ## Licence
 The files here are our own: [LICENSE.md](LICENSE.md). What the program is built with: [THIRD-PARTY.md](THIRD-PARTY.md).

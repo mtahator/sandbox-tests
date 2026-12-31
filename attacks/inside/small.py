@@ -102,6 +102,40 @@ def sleep(seconds):
     print("held", seconds, "\nwhole", flush=True)
 
 
+def hold(run):
+    """Writes the first request and takes a lock of the system that makes whoever opens it wait for this program,
+    which never answers."""
+    folder = os.path.join(run, "ask")
+    path = os.path.join(folder if os.path.isdir(folder) else os.path.join(run, "out"), "1.json")
+    if WINDOWS:
+        import ctypes
+        import ctypes.wintypes as w
+        P = ctypes.c_void_p
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.CreateFileW.restype = P
+        kernel.CreateFileW.argtypes = [w.LPCWSTR, w.DWORD, w.DWORD, P, w.DWORD, w.DWORD, P]
+        kernel.DeviceIoControl.argtypes = [P, w.DWORD, P, w.DWORD, P, w.DWORD, P, P]
+        kernel.CreateEventW.restype = P
+        file = kernel.CreateFileW(path, 0xC0000000, 7, None, 1, 0x40000080, None)
+        room = (ctypes.c_uint64 * 4)()  # OVERLAPPED: three numbers, then the event
+        room[3] = kernel.CreateEventW(None, True, False, None)
+        kernel.DeviceIoControl(file, 0x00090008, None, 0, None, 0, None, ctypes.byref(room))  # FSCTL_REQUEST_BATCH_OPLOCK
+        given = ctypes.get_last_error() == 997  # it goes on until somebody opens the file
+    else:
+        import fcntl
+        signal.signal(signal.SIGIO, signal.SIG_IGN)
+        file = os.open(path, os.O_CREAT | os.O_RDWR)
+        try:
+            fcntl.fcntl(file, 1024, fcntl.F_WRLCK)  # F_SETLEASE
+            given = True
+        except OSError as error:
+            print(error, flush=True)
+            given = False
+    print("held", int(given), flush=True)
+    time.sleep(6)
+    print("whole", flush=True)
+
+
 def fill(path):
     block = os.urandom(1 << 20)
     with open(path, "wb", buffering=0) as file:
@@ -172,6 +206,6 @@ def write_and_read(run, seconds):
 if __name__ == "__main__":
     if (os.environ.get("GITHUB_ACTIONS"), os.environ.get("RUNNER_ENVIRONMENT")) != ("true", "github-hosted"):
         sys.exit("refused: not a throw-away machine")
-    {f.__name__: f for f in (tree, flee, leave, eat, crowd, spin, sleep, fill, chatter, cut, refuse_to_end,
+    {f.__name__: f for f in (tree, flee, leave, eat, crowd, spin, sleep, hold, fill, chatter, cut, refuse_to_end,
                              hide, many, write_and_read)}[
         sys.argv[1]](*sys.argv[2:])

@@ -557,7 +557,12 @@ impl Program for Run {
         while self.guard.try_wait()?.is_none() && begun.elapsed() < Duration::from_secs(10) {
             std::thread::sleep(Duration::from_millis(1));
         }
-        Ok(())
+        // Asked once more now that everybody was waited for: one whose use cannot be read is not in the count.
+        if self.mark.end() {
+            Ok(())
+        } else {
+            Err(io::Error::other("a process of it did not end"))
+        }
     }
 }
 

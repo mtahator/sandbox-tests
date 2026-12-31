@@ -43,6 +43,7 @@ jobs:
           echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
           echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"
           bwrap --version; uname -r; nproc; systemctl --version | head -1
+      - run: rustup component add clippy rustfmt && cargo fmt --check && cargo clippy --locked --all-targets --features trial -- -D warnings
       - run: cargo test --locked --features trial
         env:
           QL_MUST_BE_READY: 1
@@ -92,6 +93,7 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
+      - run: rustup component add clippy rustfmt && cargo fmt --check && cargo clippy --locked --all-targets --features trial -- -D warnings
       - run: cargo test --locked --features trial
         env:
           QL_MUST_BE_READY: 1
@@ -153,6 +155,7 @@ jobs:
       # One that stands on its own; the others need libraries from many places.
       - run: echo /Library/Frameworks/Python.framework/Versions/Current/bin >> "$GITHUB_PATH"
       - run: '"$QL_PLACE" check'
+      - run: rustup component add clippy rustfmt && cargo fmt --check && cargo clippy --locked --all-targets --features trial -- -D warnings
       - run: cargo test --locked --features trial
         env:
           QL_MUST_BE_READY: 1

@@ -30,18 +30,20 @@ use windows_sys::Win32::Foundation::{
     LocalFree, SetHandleInformation, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Security::Authorization::{
-    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
-    ConvertStringSidToSidW,
+    ConvertSecurityDescriptorToStringSecurityDescriptorW, ConvertSidToStringSidW,
+    ConvertStringSecurityDescriptorToSecurityDescriptorW, ConvertStringSidToSidW,
+    GetNamedSecurityInfoW, SDDL_REVISION_1, SE_FILE_OBJECT,
 };
 use windows_sys::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeleteAppContainerProfile,
 };
 use windows_sys::Win32::Security::{
-    AccessCheck, CreateRestrictedToken, DISABLE_MAX_PRIVILEGE, DeriveCapabilitySidsFromName,
-    DuplicateTokenEx, FreeSid, GENERIC_MAPPING, GetTokenInformation, PRIVILEGE_SET, PSID,
-    SECURITY_ATTRIBUTES, SECURITY_CAPABILITIES, SID_AND_ATTRIBUTES, SecurityIdentification,
-    TOKEN_ADJUST_DEFAULT, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_QUERY, TokenImpersonation,
-    TokenIsAppContainer, TokenLogonSid, TokenUser,
+    AccessCheck, CreateRestrictedToken, DACL_SECURITY_INFORMATION, DISABLE_MAX_PRIVILEGE,
+    DeriveCapabilitySidsFromName, DuplicateTokenEx, FreeSid, GENERIC_MAPPING,
+    GetSecurityDescriptorDacl, GetTokenInformation, PRIVILEGE_SET, PSID, SECURITY_ATTRIBUTES,
+    SECURITY_CAPABILITIES, SID_AND_ATTRIBUTES, SecurityIdentification, SetTokenInformation,
+    TOKEN_ADJUST_DEFAULT, TOKEN_ASSIGN_PRIMARY, TOKEN_DEFAULT_DACL, TOKEN_DUPLICATE, TOKEN_QUERY,
+    TokenDefaultDacl, TokenImpersonation, TokenIsAppContainer, TokenLogonSid, TokenUser,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     FindClose, FindFirstStreamW, FindNextStreamW, FindStreamInfoStandard, GetDiskFreeSpaceExW,
@@ -85,7 +87,8 @@ use crate::words::{Held, Limits};
 pub const STRENGTH: &str = "border";
 /// What it does not cover, for a person.
 pub const NOT_COVERED: &[&str] = &[
-    "A run can read parts of your Windows settings: the variables of your account, where keys are sometimes kept, the names of recent files, and the list of installed programs.",
+    "A run can read what every account of this computer may read of Windows itself: the installed programs, the numbers of the accounts, and the variables of the whole computer, where a key is sometimes kept. Not your own settings and variables.",
+    "A run can read every folder of libraries that was opened to runs before, also that of another project.",
     "A run can read the names of the pipes that other programs have open, not what is in them.",
     "Two runs at the same time can leave short texts for each other.",
     "A run can hide a part of what it writes from the count, until only 1 GB is free on the disk; then it is ended.",
@@ -97,6 +100,12 @@ const PREFIX: &str = "ql-place-";
 const LIBRARIES: &str = "qlPlaceLibraries";
 /// Our own mark that lets a program start on the hidden station, and nothing more.
 const STATION: &str = "qlPlaceStation";
+/// Windows' name for whoever signed in through a telephone line: nobody today. A run may open only what is also open
+/// to this name, to everyone or to all users of the computer. So the person's own settings stay shut, which the
+/// capability `registryRead` would open. Windows takes no name of our own here, and no identity of an app.
+const INSIDE: &str = "S-1-5-1";
+const EVERYONE: &str = "S-1-1-0";
+const ALL_USERS: &str = "S-1-5-32-545";
 /// Read, write and delete, and not execute: a program that a run writes does not start from there.
 const WRITE: &str = "(OI)(CI)(R,W,D,DC)";
 /// Every restriction of windows, clipboard, sessions and settings that a job knows.
@@ -317,7 +326,8 @@ pub fn start(asked: &Asked) -> io::Result<Box<dyn Program>> {
     let (job, port) = job(&asked.limits).map_err(at("the job"))?;
     let (stdout, out) = io::pipe()?;
     let (stderr, err) = io::pipe()?;
-    // `registryRead`: without it Python does not start in the less-privileged kind.
+    // `registryRead`: without it Python does not start in the less-privileged kind. What it would open of the
+    // person's own settings, the token shuts again (`INSIDE`).
     let marks = [capability("registryRead")?, libraries, station];
     let process = launch(
         asked,
@@ -387,8 +397,14 @@ impl Run {
         }
         // Windows decides itself. What is open to all apps must refuse it, and what is open to the
         // less-privileged kind must not: without the second, the first refusal would mean nothing.
-        if enters(&token, ALL_APPS)? || !enters(&token, LESS_PRIVILEGED_APPS)? {
+        if enters(&token, [EVERYONE, ALL_APPS])?
+            || !enters(&token, [EVERYONE, LESS_PRIVILEGED_APPS])?
+        {
             return Err(other("the program is not of the less-privileged kind"));
+        }
+        // So are the person's own settings: open to the account and to this kind of app, to nobody else.
+        if enters(&token, [&own_account()?, LESS_PRIVILEGED_APPS])? {
+            return Err(other("the settings of the person are open to the program"));
         }
         let mut inside = 0;
         // SAFETY: our own handles.
@@ -600,7 +616,7 @@ fn launch(
     start.StartupInfo.lpDesktop = desktop.as_mut_ptr();
     start.lpAttributeList = list.0.as_mut_ptr().cast();
 
-    let token = lesser_token()?;
+    let token = lesser_token(identity)?;
     let program = wide(asked.program);
     let mut line = wide(command_line(asked.program, asked.args)?);
     let variables = variables(asked, name)?;
@@ -821,8 +837,9 @@ impl Drop for Attributes {
 }
 
 /// Our token, in which the identity of the sign-in and the administrators can only refuse. The person's
-/// screen is open to the sign-in and not to the account.
-fn lesser_token() -> io::Result<OwnedHandle> {
+/// screen is open to the sign-in and not to the account. And it opens only what is open to `INSIDE`, to everyone or
+/// to all users too.
+fn lesser_token(identity: &Sid) -> io::Result<OwnedHandle> {
     // SAFETY: a handle that is always there.
     let own = token_of(
         unsafe { GetCurrentProcess() },
@@ -843,8 +860,13 @@ fn lesser_token() -> io::Result<OwnedHandle> {
             Attributes: 0,
         })
     };
+    let names = [sid(INSIDE)?, sid(EVERYONE)?, sid(ALL_USERS)?];
+    let only = names.each_ref().map(|sid| SID_AND_ATTRIBUTES {
+        Sid: sid.0,
+        Attributes: 0,
+    });
     let mut less = null_mut();
-    // SAFETY: two rows, whose identities live in `sign_in` and `administrators`.
+    // SAFETY: two and three rows, whose identities live in `sign_in`, `administrators` and `names`.
     check(unsafe {
         CreateRestrictedToken(
             own.as_raw_handle(),
@@ -853,18 +875,45 @@ fn lesser_token() -> io::Result<OwnedHandle> {
             refuse.as_ptr(),
             0,
             null(),
-            0,
-            null(),
+            only.len() as u32,
+            only.as_ptr(),
             &raw mut less,
         )
     })?;
-    owned(less)
+    let less = owned(less)?;
+    // What the program makes without a word about rights, it must be able to open again.
+    let own = Security::new(&format!(
+        "D:(A;;GA;;;{})(A;;GA;;;SY)(A;;GA;;;{})(A;;GA;;;{INSIDE})",
+        own_account()?,
+        identity.text()?
+    ))?;
+    let (mut there, mut usual, mut list) = (0, 0, null_mut());
+    // SAFETY: rights that live until the end of this function, and room for every answer.
+    check(unsafe {
+        GetSecurityDescriptorDacl(
+            own.0.lpSecurityDescriptor,
+            &raw mut there,
+            &raw mut list,
+            &raw mut usual,
+        )
+    })?;
+    let usual = TOKEN_DEFAULT_DACL { DefaultDacl: list };
+    // SAFETY: Windows copies the list, which lives in `own`.
+    check(unsafe {
+        SetTokenInformation(
+            less.as_raw_handle(),
+            TokenDefaultDacl,
+            (&raw const usual).cast(),
+            size_of::<TOKEN_DEFAULT_DACL>() as u32,
+        )
+    })?;
+    Ok(less)
 }
 
-/// Whether a program with this token would be let in where everybody and this kind of app may read.
-fn enters(token: &OwnedHandle, apps: &str) -> io::Result<bool> {
+/// Whether a program with this token would be let in where only these two may read.
+fn enters(token: &OwnedHandle, [one, two]: [&str; 2]) -> io::Result<bool> {
     const READ: u32 = 1;
-    let door = Security::new(&format!("O:SYG:SYD:(A;;{READ};;;WD)(A;;{READ};;;{apps})"))?;
+    let door = Security::new(&format!("O:SYG:SYD:(A;;{READ};;;{one})(A;;{READ};;;{two})"))?;
     let mapping = GENERIC_MAPPING {
         GenericRead: READ,
         GenericWrite: 2,
@@ -964,7 +1013,7 @@ impl Screen {
         // names of the desktops. Two runs at once can leave each other short texts there. The mark is the same for all runs,
         // since the rights of a station that is there already are not changed by the call.
         let rights = Security::new(&format!(
-            "D:P(A;;GA;;;{me})(A;;{STATION_RIGHTS:#x};;;{station_mark})"
+            "D:P(A;;GA;;;{me})(A;;{STATION_RIGHTS:#x};;;{station_mark})(A;;{STATION_RIGHTS:#x};;;{INSIDE})"
         ))?;
         // SAFETY: rights that live until the call is over; the same for the desktop below. The station of this
         // program is changed for one call and put back; no other thread makes windows.
@@ -988,7 +1037,9 @@ impl Screen {
             ))?;
             let length = text.iter().position(|c| *c == 0).unwrap_or(text.len());
             screen.name = format!("{}\\{name}", String::from_utf16_lossy(&text[..length]));
-            let rights = Security::new(&format!("D:P(A;;GA;;;{me})(A;;0x1FF;;;{who})"))?;
+            let rights = Security::new(&format!(
+                "D:P(A;;GA;;;{me})(A;;0x1FF;;;{who})(A;;0x1FF;;;{INSIDE})"
+            ))?;
             let before = GetProcessWindowStation();
             check(SetProcessWindowStation(station))?;
             let wide = wide(name);
@@ -1181,30 +1232,71 @@ struct Rights {
 
 impl Rights {
     fn allow(&mut self, folder: &Path, what: &str) -> io::Result<()> {
-        let rights = format!("*{}:{what}", self.who);
         self.folders.push(folder.to_owned());
-        icacls(folder, &["/grant", &rights])
+        let [run, inside] = [&self.who, INSIDE].map(|who| format!("*{who}:{what}"));
+        icacls(folder, &["/grant", &run, &inside])
     }
 }
 
 impl Drop for Rights {
     fn drop(&mut self) {
         for folder in &self.folders {
-            let _ = icacls(folder, &["/remove", &format!("*{}", self.who)]);
+            let run = format!("*{}", self.who);
+            let _ = icacls(folder, &["/remove", &run, &format!("*{INSIDE}")]);
         }
     }
 }
 
-/// Opens a folder of libraries to our mark, once; later runs find the right already there.
+/// Opens a folder of libraries to our mark, once; later runs find the rights already there.
 fn open_library(folder: &Path, mark: &str) -> io::Result<()> {
-    let told = Command::new(tool("icacls"))
-        .arg(folder)
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()?;
-    if told.status.success() && String::from_utf8_lossy(&told.stdout).contains(mark) {
+    let there = rights_of(folder)?;
+    if [mark, INSIDE]
+        .iter()
+        .all(|who| there.contains(&format!(";;;{who})")))
+    {
         return Ok(());
     }
-    icacls(folder, &["/grant", &format!("*{mark}:(OI)(CI)RX")])
+    let [mark, inside] = [mark, INSIDE].map(|who| format!("*{who}:(OI)(CI)RX"));
+    icacls(folder, &["/grant", &mark, &inside])
+}
+
+/// Who may do what with a folder, in the short form of Windows, which is the same in every language.
+fn rights_of(folder: &Path) -> io::Result<String> {
+    let folder = wide(folder);
+    let (mut all, mut text) = (null_mut(), null_mut());
+    // SAFETY: a text that ends with zero and room for one address each; both are freed once. The text that
+    // comes ends with zero.
+    unsafe {
+        let error = GetNamedSecurityInfoW(
+            folder.as_ptr(),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            &raw mut all,
+        );
+        if error != 0 {
+            return Err(io::Error::from_raw_os_error(error.cast_signed()));
+        }
+        let told = check(ConvertSecurityDescriptorToStringSecurityDescriptorW(
+            all,
+            SDDL_REVISION_1,
+            DACL_SECURITY_INFORMATION,
+            &raw mut text,
+            null_mut(),
+        ));
+        LocalFree(all);
+        told?;
+        let mut length = 0;
+        while *text.add(length) != 0 {
+            length += 1;
+        }
+        let rights = String::from_utf16_lossy(std::slice::from_raw_parts(text, length));
+        LocalFree(text.cast());
+        Ok(rights)
+    }
 }
 
 fn icacls(folder: &Path, what: &[&str]) -> io::Result<()> {

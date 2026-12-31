@@ -81,6 +81,15 @@ fn asked(folder: &Path, who: &str, (program, args): (Value, Value), wall_ms: u64
 
 #[test]
 fn code_of_an_agent_does_not_run_on_a_system_that_is_not_proven() {
+    let told = Command::new(env!("CARGO_BIN_EXE_ql-place"))
+        .arg("check")
+        .output()
+        .unwrap();
+    let check: Value = serde_json::from_slice(&told.stdout).unwrap();
+    if check["proven"] == true {
+        eprintln!("NOT TRIED: {} is proven", check["system"]);
+        return;
+    }
     let run = tempfile::tempdir().unwrap();
     let mut helper = Helper::new();
     helper.tell(&asked(

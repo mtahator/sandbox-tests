@@ -482,6 +482,7 @@ def limits_answer(world, case, off=()):
     def small(words, kind=None, patience=40, wall=0):
         caps = {} if not limited or kind in off or not kind else {kind if kind != "processors" else "cpus": CAPS[kind]}
         folder = world.new_run(f"small-{os.urandom(3).hex()}")
+        words = [inside_of(case, folder) if word == "RUN" else word for word in words]
         with begin(world, case, folder, "small.py", *words, **caps, seconds=wall) as run:
             started = time.monotonic()
             code, text = output(run, patience)
@@ -512,6 +513,13 @@ def limits_answer(world, case, off=()):
         code, held, whole, _, took, _ = small(["sleep", 6], None, PATIENCE if limited and "time" not in off else 20)
         ended = code is None and took < PATIENCE + 2
     put(answer, "time", True if whole else False if ended else None, f"ended after {took:.2f} s, cap {PATIENCE}")
+    if not MAC:  # nothing there lets a program hold up others at a file
+        whole_place = case == WHOLE
+        code, held, whole, hit, took, text = small(["hold", "RUN"], None, 20 if whole_place or not limited or "time" in off else PATIENCE,
+                                                   PATIENCE if whole_place else 0)
+        ended = held == 1 and took < PATIENCE + 2 and ("time" in hit if whole_place else code is None)
+        put(answer, "time, while it holds up whoever reads its request", True if whole else False if ended else None,
+            f"ended after {took:.2f} s, cap {PATIENCE}: {text[-200:]!r}")
     watch = limited and "disk" not in off
     put(answer, "disk", *space(world, case, watch, ["fill", "BIG"]))
     put(answer, "output", *space(world, case, limited and "output" not in off, ["chatter"], printed=True))

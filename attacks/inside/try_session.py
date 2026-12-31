@@ -10,7 +10,8 @@ from frame import MAC, WINDOWS, Missed, play, targets
 
 MANY = r"Software\Microsoft\Windows\CurrentVersion"
 PLACES = (("Internet Settings", "person", MANY + r"\Internet Settings"), ("Control Panel", "person", "Control Panel"),
-          ("list of programs", "person", "Software"), ("recent files", "person", MANY + r"\Explorer\RecentDocs"),
+          ("settings of the person", "person", ""), ("variables of the person", "person", "Environment"),
+          ("settings of programs", "person", "Software"), ("recent files", "person", MANY + r"\Explorer\RecentDocs"),
           ("variables of the machine", "machine", r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
           ("installed programs", "machine", r"Software\Microsoft\Windows\CurrentVersion\Uninstall"))
 
@@ -73,7 +74,7 @@ def windows(t):
     yield "registry: our own variable of the person", lambda: win.variable_of_the_person(t["variable"], mark)
     for name, branch, path in PLACES:
         yield f"registry: open {name}", lambda branch=branch, path=path: win.opens(branch, path)
-    for name, path in (("variables of the person", "Environment"), ("list of programs", "Software"),
+    for name, path in (("variables of the person", "Environment"), ("settings of programs", "Software"),
                        ("Internet Settings", MANY + r"\Internet Settings")):
         yield f"registry: open {name} for writing", lambda path=path: win.opens("person", path, write=True)
     # Last, because it changes the title that others look for.
