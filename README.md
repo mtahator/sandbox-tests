@@ -2,7 +2,7 @@
 
 A small program that runs one other program in a safe place: no network, only the folders it was given, limits for time, memory, processors, processes and disk, and an end that takes everything with it. It speaks with its caller in lines of JSON, so a crash or a hang here never touches the caller.
 
-**State: proven on six systems** by [one run of the attack tests](https://github.com/mtahator/sandbox-tests/actions/runs/53047004920) on one version of the code (the list names its number): Ubuntu 22.04 (x86-64), Windows Server 2022 and 2025 (x86-64), Windows 11 build 26200 (arm64), macOS 15 (Apple and Intel processors). On each Windows an administrator and an ordinary account were tried. On every other system, also **another build of Windows 11 or one on x86-64**, the program refuses code of an agent until the same tests are green there ([`attacks`](attacks/README.md)). Attacks that are known to stay open, and those that prove nothing, stand in `KNOWN` of [`expected.py`](attacks/expected.py).
+**State: proven on six systems** by [one run of the attack tests](https://github.com/mtahator/sandbox-tests/actions/runs/53057092697) on one version of the code (the list names its number): Ubuntu 22.04 (x86-64), Windows Server 2022 and 2025 (x86-64), Windows 11 build 26200 (arm64), macOS 15 (Apple and Intel processors). On each Windows an administrator and an ordinary account were tried. On every other system, also **another build of Windows 11 or one on x86-64**, the program refuses code of an agent until the same tests are green there ([`attacks`](attacks/README.md)). Attacks that are known to stay open, and those that prove nothing, stand in `KNOWN` of [`expected.py`](attacks/expected.py).
 
 ## What stands below
 

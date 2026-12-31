@@ -1,1 +1,8 @@
-[]
+[
+  {"system": "ubuntu-22.04-x86_64", "program": "0.1.0", "code": "acc6011c5710e3df", "result": "https://github.com/mtahator/sandbox-tests/actions/runs/53057092697"},
+  {"system": "windows-server-20348-x86_64", "program": "0.1.0", "code": "acc6011c5710e3df", "result": "https://github.com/mtahator/sandbox-tests/actions/runs/53057092697"},
+  {"system": "windows-server-26100-x86_64", "program": "0.1.0", "code": "acc6011c5710e3df", "result": "https://github.com/mtahator/sandbox-tests/actions/runs/53057092697"},
+  {"system": "windows-desktop-26200-aarch64", "program": "0.1.0", "code": "acc6011c5710e3df", "result": "https://github.com/mtahator/sandbox-tests/actions/runs/53057092697"},
+  {"system": "macos-15-aarch64", "program": "0.1.0", "code": "acc6011c5710e3df", "result": "https://github.com/mtahator/sandbox-tests/actions/runs/53057092697"},
+  {"system": "macos-15-x86_64", "program": "0.1.0", "code": "acc6011c5710e3df", "result": "https://github.com/mtahator/sandbox-tests/actions/runs/53057092697"}
+]
