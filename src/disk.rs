@@ -35,14 +35,24 @@ pub fn written(run: &Path, others: &[PathBuf], most: usize) -> Written {
         .map(|p| (p, true))
         .chain(others.iter().map(|p| (p, false)))
     {
+        // The real path has no greatest length on Windows.
+        let real = std::fs::canonicalize(root).unwrap_or_else(|_| root.clone());
         let whole = walk(root, most + 1 - files, |_, _, path, kind| {
             files += 1;
             seen &= kind != Kind::Unseen;
+            let here = real.join(path);
             let bytes = match kind {
-                Kind::File(bytes) => bytes.saturating_add(hidden(&root.join(path))),
-                Kind::Folder => hidden(&root.join(path)),
+                Kind::File(bytes) => bytes,
+                // On Windows a file with data can carry the mark of a link.
+                Kind::Link => std::fs::symlink_metadata(&here).map_or(0, |about| about.len()),
                 _ => 0,
             };
+            let more = match kind {
+                Kind::File(_) | Kind::Folder | Kind::Link => hidden(&here),
+                _ => Some(0),
+            };
+            seen &= more.is_some();
+            let bytes = bytes.saturating_add(more.unwrap_or(0));
             sum = sum.saturating_add(bytes).saturating_add(NAME);
         });
         if files > most {

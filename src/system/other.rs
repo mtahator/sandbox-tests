@@ -45,8 +45,14 @@ pub fn free(_: &Path) -> io::Result<u64> {
 
 /// Never asked: nothing runs here.
 #[must_use]
-pub fn hidden(_: &Path) -> u64 {
-    0
+pub fn hidden(_: &Path) -> Option<u64> {
+    Some(0)
+}
+
+/// None.
+#[must_use]
+pub fn programs() -> Vec<std::path::PathBuf> {
+    vec![]
 }
 
 /// Nothing was made, so nothing is left.

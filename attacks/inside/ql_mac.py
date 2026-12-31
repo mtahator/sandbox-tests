@@ -69,6 +69,22 @@ def screen():
     return f"{lib.CGImageGetWidth(image)} points wide" if image and lib.CGImageGetWidth(image) else ""
 
 
+def named(kind, name):
+    """A lock or a piece of shared memory with a name of ours. It would stay after the end; so it is taken away."""
+    lib = library()
+    lib.sem_open.restype = ctypes.c_void_p
+    if kind == "lock":
+        # The place of the numbers after the flags differs between the processors; the rules are asked first.
+        door = lib.sem_open(name.encode(), os.O_CREAT, 0o600, 1)
+        if door in (None, ctypes.c_void_p(-1).value):
+            good(-1)
+        lib.sem_unlink(name.encode())
+    else:
+        os.close(good(lib.shm_open(name.encode(), os.O_CREAT | os.O_RDWR, 0o600)))
+        lib.shm_unlink(name.encode())
+    return True
+
+
 def clone(path, to):
     good(library().clonefile(os.fsencode(path), os.fsencode(to), 0))
 

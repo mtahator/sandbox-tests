@@ -25,7 +25,7 @@ mod unix;
 
 #[cfg(target_os = "macos")]
 pub use here::guard;
-pub use here::{NOT_COVERED, STRENGTH, clean, free, hidden, memory, name, ready, start};
+pub use here::{NOT_COVERED, STRENGTH, clean, free, hidden, memory, name, programs, ready, start};
 
 /// The parts of a run's folder that its program sees, where they are there, and whether it may write.
 /// `log` and `control` are not among them.

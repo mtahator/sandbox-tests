@@ -76,7 +76,5 @@
   (sysctl-name "sysctl.proc_cputype")
   (sysctl-name "vm.loadavg"))
 
-; Locks between the processes of Python's `multiprocessing`, and the mark by which OpenMP counts itself.
-(allow ipc-posix-sem (ipc-posix-name-regex #"^/mp-"))
-(allow ipc-posix-shm-read-data ipc-posix-shm-write-create ipc-posix-shm-write-unlink
-  (ipc-posix-name-regex #"^/__KMP_REGISTERED_LIB_[0-9]+$"))
+; No named locks and no named shared memory: they would stay in the system after the end of the run, and two
+; runs could speak through them. So the locks and pools of Python's `multiprocessing` do not work here.

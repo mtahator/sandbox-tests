@@ -98,6 +98,22 @@ pub fn walk(
     Ok(true)
 }
 
+/// Removes a folder with all in it, also where a run took away the right to do so. Only when nothing of the
+/// run lives any more. No link is followed.
+///
+/// # Errors
+/// Something is still there.
+pub fn remove(folder: &Path) -> io::Result<()> {
+    match std::fs::remove_dir_all(folder) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(_) => {
+            sys::loosen(folder);
+            std::fs::remove_dir_all(folder)
+        }
+        good => good,
+    }
+}
+
 impl Folder {
     /// Opens a folder that is no link.
     ///
@@ -139,6 +155,32 @@ mod sys {
         .union(OFlags::NONBLOCK)
         .union(OFlags::NOCTTY)
         .union(OFlags::CLOEXEC);
+
+    /// Gives the owner all rights to the folders again.
+    pub fn loosen(root: &Path) {
+        use std::os::unix::fs::PermissionsExt;
+        // Marks that forbid even the owner to remove a file. They can keep the rights below from being given,
+        // and those keep the marks from being seen: so before and after.
+        let unmark = || {
+            #[cfg(target_os = "macos")]
+            let _ = std::process::Command::new("/usr/bin/chflags")
+                .args(["-R", "-P", "0"])
+                .arg(root)
+                .output();
+        };
+        unmark();
+        let mut waiting = vec![(root.to_owned(), 0)];
+        while let Some((path, depth)) = waiting.pop() {
+            let folder = std::fs::symlink_metadata(&path).is_ok_and(|about| about.is_dir());
+            if !folder || depth > super::DEEPEST {
+                continue;
+            }
+            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700));
+            let inside = std::fs::read_dir(&path).into_iter().flatten().flatten();
+            waiting.extend(inside.map(|entry| (entry.path(), depth + 1)));
+        }
+        unmark();
+    }
 
     pub fn open(path: &Path) -> io::Result<Handle> {
         Ok(rustix::fs::open(
@@ -242,6 +284,9 @@ mod sys {
             Err(io::Error::other("a link or no folder"))
         }
     }
+
+    /// The rights that a run may give do not keep the owner of the folder above from removing.
+    pub fn loosen(_: &Path) {}
 
     pub fn open(path: &Path) -> io::Result<Handle> {
         let mut options = OpenOptions::new();

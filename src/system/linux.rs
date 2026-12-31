@@ -56,8 +56,14 @@ pub fn memory() -> u64 {
 
 /// Bytes of a file that its length does not tell: none here.
 #[must_use]
-pub fn hidden(_: &Path) -> u64 {
-    0
+pub fn hidden(_: &Path) -> Option<u64> {
+    Some(0)
+}
+
+/// Folders whose programs belong to the system.
+#[must_use]
+pub fn programs() -> Vec<PathBuf> {
+    ["/usr", "/bin"].map(PathBuf::from).into()
 }
 
 /// Everything of a run ends with its helper, and the scope with the last process: nothing is left.

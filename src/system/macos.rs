@@ -13,6 +13,8 @@ use std::fmt::Write as _;
 use std::fs;
 use std::io::{self, PipeReader, PipeWriter, Read, Write as _};
 use std::os::fd::AsRawFd;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -79,10 +81,54 @@ fn told(program: &str, args: &[&str]) -> String {
         .unwrap_or_default()
 }
 
-/// Bytes of a file that its length does not tell: none are counted here.
+/// Bytes of a file that its length does not tell: blocks beyond its end, and what hangs on it by a name, such
+/// as the old second part of a file. `None`: it cannot be told.
 #[must_use]
-pub fn hidden(_: &Path) -> u64 {
-    0
+pub fn hidden(path: &Path) -> Option<u64> {
+    let about = match fs::symlink_metadata(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Some(0),
+        about => about.ok()?,
+    };
+    let beyond = (about.blocks() * 512).saturating_sub(about.len());
+    let file = CString::new(path.as_os_str().as_bytes()).ok()?;
+    let how = libc::XATTR_NOFOLLOW | libc::XATTR_SHOWCOMPRESSION;
+    // Names of 1 MB together are more than any honest file has.
+    let mut names = vec![0u8; 1 << 16];
+    // SAFETY: a text that ends with zero, and room as said. Without room the second call tells the size.
+    unsafe {
+        let mut length =
+            libc::listxattr(file.as_ptr(), names.as_mut_ptr().cast(), names.len(), how);
+        if length < 0 && io::Error::last_os_error().raw_os_error() == Some(libc::ERANGE) {
+            names.resize(1 << 20, 0);
+            length = libc::listxattr(file.as_ptr(), names.as_mut_ptr().cast(), names.len(), how);
+        }
+        let Ok(length) = usize::try_from(length) else {
+            return match io::Error::last_os_error().raw_os_error() {
+                Some(libc::ENOTSUP | libc::ENOENT) => Some(beyond),
+                _ => None,
+            };
+        };
+        names[..length]
+            .split_inclusive(|byte| *byte == 0)
+            .try_fold(beyond, |sum, name| {
+                let size = libc::getxattr(
+                    file.as_ptr(),
+                    name.as_ptr().cast(),
+                    std::ptr::null_mut(),
+                    0,
+                    0,
+                    how,
+                );
+                // It went away while we looked.
+                Some(sum.saturating_add(u64::try_from(size).unwrap_or(0)))
+            })
+    }
+}
+
+/// Folders whose programs belong to the system.
+#[must_use]
+pub fn programs() -> Vec<PathBuf> {
+    ["/usr", "/bin"].map(PathBuf::from).into()
 }
 
 /// The guard of a killed helper ends its run, so nothing is left.
@@ -163,6 +209,7 @@ pub fn start(asked: &Asked) -> io::Result<Box<dyn Program>> {
         limits: asked.limits,
         others: HashSet::new(),
         used: HashMap::new(),
+        spent: 0,
         seen: Counted::default(),
         ended: None,
     };
@@ -288,7 +335,12 @@ impl Mark {
                     continue;
                 }
                 if !self.on(pid) {
-                    others.insert(pid);
+                    // One that ended before we asked may have been ours, and have started another.
+                    if Pid::from_raw(pid).is_some_and(|pid| getsid(Some(pid)).is_ok()) {
+                        others.insert(pid);
+                    } else {
+                        found = true;
+                    }
                     continue;
                 }
                 found = true;
@@ -378,8 +430,10 @@ struct Run {
     limits: Limits,
     /// Processes that do not belong to the run: they never will.
     others: HashSet<i32>,
-    /// Time of processors by number and beginning, also of those that have ended.
+    /// Time of processors by number and beginning, of those that live.
     used: HashMap<(i32, u64), u64>,
+    /// The same of all that have ended.
+    spent: u64,
     seen: Counted,
     ended: Option<i32>,
 }
@@ -427,6 +481,7 @@ impl Program for Run {
         // A number that is gone may come again for somebody else.
         self.others.retain(|pid| all.contains(pid));
         let (mut memory, mut alive) = (0u64, 0);
+        let mut now = HashMap::new();
         for pid in all {
             if self.others.contains(&pid) {
                 continue;
@@ -438,11 +493,14 @@ impl Program for Run {
             if let Some((began, steps, bytes)) = used(pid) {
                 alive += 1;
                 memory = memory.saturating_add(bytes);
-                self.used.insert((pid, began), steps);
+                now.insert((pid, began), steps);
             }
         }
+        let ended = self.used.iter().filter(|(one, _)| !now.contains_key(*one));
+        self.spent += ended.map(|(_, steps)| steps).sum::<u64>();
+        self.used = now;
         let seen = &mut self.seen;
-        seen.cpu = time(self.used.values().sum());
+        seen.cpu = time(self.spent + self.used.values().sum::<u64>());
         seen.memory_peak = seen.memory_peak.max(memory);
         seen.alive = Some(alive);
         if self.ended.is_none() {

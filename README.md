@@ -12,11 +12,9 @@ A small program that runs one other program in a safe place: no network, only th
 | Linux, x86-64 | The system's [Bubblewrap](https://github.com/containers/bubblewrap), a scope of the user's systemd, a filter for system calls | separation |
 | macOS, by its main version | Rules of Seatbelt that refuse everything they do not name, through the system's `sandbox-exec`; a guard that ends the run if the helper is killed | separation |
 
-Where the place cannot be made, or the limits of memory and processes (on Windows also of processors) cannot be read back, nothing runs. A limit of processors that Linux does not hold is reported as `none`.
+Where the place cannot be made, or the limits of memory and processes (on Windows also of processors) cannot be read back, nothing runs; on macOS there are no such limits to read back, only that the program stands under its rules. A limit of processors that Linux does not hold is reported as `none`. There is no way around that and no switch for it.
 
-**macOS holds less.** It has nothing that keeps a group of processes together. Memory and processes are looked at about a hundred times a second, and a run that uses more is ended (`watched`); for a moment it can use more. Processors are not limited at all (`none`), a run only gets less right to them. Apple calls `sandbox-exec` deprecated and does not document its language of rules, so an update of macOS may change it; it still ships, and `openai/codex` and Chromium build on the same rules.
-
- There is no way around that and no switch for it.
+**macOS holds less.** It has nothing that keeps a group of processes together. Memory and processes are looked at about a hundred times a second, and a run that uses more is ended (`watched`); for a moment it can use more. Processors are not limited at all (`none`), a run only gets less right to them. Apple calls `sandbox-exec` deprecated and does not document its language of rules, so an update of macOS may change it; it still ships, and `openai/codex` and Chromium build on the same rules. Locks and shared memory with a name are refused, since they stay after a run: the pools of Python's `multiprocessing` do not work there, and old builds of OpenMP may not start.
 
 ## Use
 

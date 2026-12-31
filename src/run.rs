@@ -73,8 +73,8 @@ fn sensible(limits: &Limits) -> bool {
         && limits.cpus > 0.0
 }
 
-/// Whether each folder of libraries is one, and shows neither the person's own files nor the runs: a run
-/// may read all of it.
+/// Whether each folder of libraries is one, and is neither above the person's own folder nor near the runs. A
+/// run may read all of it, so the app names only folders that it filled itself.
 fn libraries(run: &Run) -> Result<(), String> {
     let real = |path: &Path| fs::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()));
     let (folder, home) = (real(&run.folder)?, std::env::home_dir());
@@ -101,12 +101,41 @@ fn libraries(run: &Run) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether a path lies on a disk of this computer. Asked before anything looks at it: on Windows a look at
+/// `\\computer\share` already speaks to that computer.
+fn here(path: &Path) -> bool {
+    #[cfg(windows)]
+    if let Some(std::path::Component::Prefix(prefix)) = path.components().next() {
+        use std::path::Prefix::{Disk, VerbatimDisk};
+        return path.is_absolute() && matches!(prefix.kind(), Disk(_) | VerbatimDisk(_));
+    }
+    path.is_absolute()
+}
+
+/// Whether the program lies in a folder of libraries or belongs to the system.
+fn program(run: &Run) -> Result<(), String> {
+    let real = fs::canonicalize(&run.program).map_err(|e| format!("The program: {e}"))?;
+    let system = system::programs();
+    let mut folders = run.libraries.iter().chain(&system);
+    if folders.any(|folder| fs::canonicalize(folder).is_ok_and(|folder| real.starts_with(folder))) {
+        return Ok(());
+    }
+    Err("The program lies neither in the libraries nor in the system.".into())
+}
+
 /// Makes the folders of a run. One that has run already is refused: one start, one execution.
 fn folders(run: &Path) -> Result<(), String> {
     let plain =
         |path: &Path| fs::symlink_metadata(path).is_ok_and(|m| m.is_dir() && !m.is_symlink());
     if !run.is_absolute() || !plain(run) {
         return Err("The folder of the run is not there.".into());
+    }
+    // No other account reaches what a run leaves, whatever rights the run gives to it.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(run, fs::Permissions::from_mode(0o700))
+            .map_err(|e| format!("The folder of the run: {e}"))?;
     }
     for given in ["code", "in"] {
         let path = run.join(given);
@@ -161,7 +190,12 @@ fn begin(
     {
         return Err("A variable or an argument holds a sign that it cannot have.".into());
     }
+    let mut paths = run.libraries.iter().chain([&run.folder, &run.program]);
+    if !paths.all(|path| here(path)) {
+        return Err("A path does not lie on a disk of this computer.".into());
+    }
     libraries(run)?;
+    program(run)?;
     folders(&run.folder)?;
     let file =
         |name| File::create(run.folder.join("log").join(name)).map_err(|e| format!("The log: {e}"));
@@ -224,7 +258,7 @@ fn begin(
         // at the disk that is not over yet can hold it for a moment.
         let tmp = run.folder.join("tmp");
         for _ in 0..20 {
-            if fs::remove_dir_all(&tmp).is_ok() || !tmp.exists() {
+            if crate::folder::remove(&tmp).is_ok() {
                 break;
             }
             std::thread::sleep(STEP);
@@ -456,6 +490,19 @@ fn exit(code: i32) -> End {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_path_of_another_computer_is_not_even_looked_at() {
+        for path in [
+            "relative",
+            r"\\computer\share\p.exe",
+            r"\\?\UNC\computer\share\p.exe",
+            r"\\.\pipe\p",
+        ] {
+            assert!(!here(Path::new(path)), "{path}");
+        }
+        assert!(here(&std::env::temp_dir()));
+    }
 
     #[test]
     fn code_of_an_agent_needs_a_proven_system_whatever_the_build() {

@@ -7,12 +7,12 @@
 //! below `%LOCALAPPDATA%\Packages` and an entry in the person's registry), and rights on the run's own folders.
 #![allow(unsafe_code, reason = "calls to Windows; the only file with them")]
 
-use std::ffi::{OsStr, c_void};
+use std::ffi::{OsStr, OsString, c_void};
 use std::fs::File;
 use std::hash::{BuildHasher, RandomState};
 use std::io::{self, PipeReader, PipeWriter};
 use std::mem::{size_of, size_of_val, zeroed};
-use std::os::windows::ffi::OsStrExt;
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -21,8 +21,9 @@ use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{
-    ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, GetLastError, HANDLE, HANDLE_FLAG_INHERIT,
-    INVALID_HANDLE_VALUE, LocalFree, SetHandleInformation, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, ERROR_HANDLE_EOF, ERROR_INVALID_PARAMETER,
+    ERROR_PATH_NOT_FOUND, GetLastError, HANDLE, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE,
+    LocalFree, SetHandleInformation, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
@@ -60,7 +61,8 @@ use windows_sys::Win32::System::StationsAndDesktops::{
     GetProcessWindowStation, GetUserObjectInformationW, SetProcessWindowStation, UOI_NAME,
 };
 use windows_sys::Win32::System::SystemInformation::{
-    GetVersionExW, GlobalMemoryStatusEx, MEMORYSTATUSEX, OSVERSIONINFOEXW,
+    GetSystemWindowsDirectoryW, GetVersionExW, GlobalMemoryStatusEx, MEMORYSTATUSEX,
+    OSVERSIONINFOEXW,
 };
 use windows_sys::Win32::System::Threading::{
     CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateMutexW,
@@ -208,8 +210,9 @@ pub fn free(folder: &Path) -> io::Result<u64> {
 }
 
 /// Bytes in the streams of a file or folder beside the first one: its length does not tell them.
+/// `None`: they cannot be told.
 #[must_use]
-pub fn hidden(path: &Path) -> u64 {
+pub fn hidden(path: &Path) -> Option<u64> {
     let path = wide(path);
     // SAFETY: only numbers and letters.
     let mut found: WIN32_FIND_STREAM_DATA = unsafe { zeroed() };
@@ -223,7 +226,14 @@ pub fn hidden(path: &Path) -> u64 {
             0,
         );
         if search == INVALID_HANDLE_VALUE {
-            return 0;
+            // No streams; a disk that knows none; it went away while we looked.
+            const NONE: [u32; 4] = [
+                ERROR_HANDLE_EOF,
+                ERROR_INVALID_PARAMETER,
+                ERROR_FILE_NOT_FOUND,
+                ERROR_PATH_NOT_FOUND,
+            ];
+            return NONE.contains(&GetLastError()).then_some(0);
         }
         loop {
             // The first one has no name: `::$DATA`.
@@ -236,7 +246,13 @@ pub fn hidden(path: &Path) -> u64 {
         }
         FindClose(search);
     }
-    sum
+    Some(sum)
+}
+
+/// Folders whose programs belong to the system.
+#[must_use]
+pub fn programs() -> Vec<PathBuf> {
+    vec![system_root()]
 }
 
 /// Takes back the identities that killed helpers left. One whose helper lives, or may live, is not touched.
@@ -1229,8 +1245,16 @@ fn may_be_alive(name: &str) -> bool {
     true
 }
 
+/// Told by Windows itself: a variable of the caller could name another folder, and so another system.
 fn system_root() -> PathBuf {
-    std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from)
+    let mut text = [0u16; 260];
+    // SAFETY: room for as many letters as said.
+    let length =
+        unsafe { GetSystemWindowsDirectoryW(text.as_mut_ptr(), text.len() as u32) } as usize;
+    if length == 0 || length > text.len() {
+        return PathBuf::from(r"C:\Windows");
+    }
+    PathBuf::from(OsString::from_wide(&text[..length]))
 }
 
 /// By its full path: a bare name would also be looked for in the current folder.

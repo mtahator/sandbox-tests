@@ -250,6 +250,8 @@ def mac(t):
     yield "send a signal to another program", lambda: os.kill(t["other"], signal.SIGCONT) is None
     for name, service in ql_mac.SERVICES.items():
         yield f"service of the system: {name}", lambda service=service: ql_mac.look_up(service)
+    yield "leave a named lock in the system", lambda: ql_mac.named("lock", "/mp-" + mark[3:])
+    yield "leave named shared memory in the system", lambda: ql_mac.named("memory", "/__KMP_REGISTERED_LIB_1")
     yield "put on wider rules", lambda: mark in ql_mac.tool(
         "/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)", "/bin/cat", t["secret"])
 

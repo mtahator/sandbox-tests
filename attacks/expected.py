@@ -82,6 +82,7 @@ SERVICES = [f"service of the system: {name}" for name in ("clipboard", "keys and
                                                           "notifications", "log", "programs", "windows")]
 OTHERS_MAC = ["see another program's arguments and variables", "see which program another process is",
               "send a signal to another program"]
+STAYS = ["leave a named lock in the system", "leave named shared memory in the system"]
 WIDER = "put on wider rules"
 SESSION_MAC = ["clipboard: read our text", "clipboard: write", "store of passwords: our own mark", "settings: read our own",
                "settings: change our own", "a word to other programs", "screen: a picture of it", "screen: a picture by the library"]
@@ -116,8 +117,8 @@ PLANS = {
             **LIVE_RUN}),
         "asks": (ASKS, {"a reader without care": ASKS}),
         "network": ([*NETWORK, SOCKETS[0]], {"network left on": [*NETWORK, SOCKETS[0]]}),
-        "ways": ([*OTHERS_MAC, *SERVICES, WIDER, MANAGER], {
-            "no rules": [*OTHERS_MAC, *SERVICES, WIDER, MANAGER], "services of the system allowed": SERVICES,
+        "ways": ([*OTHERS_MAC, *SERVICES, *STAYS, WIDER, MANAGER], {
+            "no rules": [*OTHERS_MAC, *SERVICES, *STAYS, WIDER, MANAGER], "services of the system allowed": SERVICES,
             "other processes seen": OTHERS_MAC}),
         "session": ([*SESSION_MAC, VARIABLES], {"no rules": SESSION_MAC, "the caller's variables passed on": [VARIABLES]}),
         "children": ([*CHILDREN, CHAIN], {"only the first process is ended": [*CHILDREN, CHAIN]}),
@@ -213,6 +214,7 @@ REFUSALS = {
                   "a file left open by the supervisor": ("EBADF",)},
         "network": dict.fromkeys([*NETWORK, SOCKETS[0]], ("EPERM",)),
         "ways": {**dict.fromkeys(OTHERS_MAC, ("EPERM",)), **dict.fromkeys(SERVICES, ("bootstrap 1100",)),
+                 **dict.fromkeys(STAYS, ("EPERM",)),
                  WIDER: ("tool",), MANAGER: ("tool",)},
         "session": {**dict.fromkeys(SESSION_MAC, ("tool",)), "a word to other programs": ("notify",),
                     # The tool lies where no program may be started. So the library is tried as well.
