@@ -1291,7 +1291,7 @@ mod tests {
         use windows_sys::Win32::Security::GetUserObjectSecurity;
         // SAFETY: a second handle to the station, closed here; room as said.
         unsafe {
-            let station = CreateWindowStationW(null(), 0, 0x37F, null());
+            let station = CreateWindowStationW(null(), 0, 0x2037F, null());
             let (mut room, mut need, what) = (vec![0u64; 512], 0, 4u32);
             let good = GetUserObjectSecurity(
                 station,
