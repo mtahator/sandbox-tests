@@ -314,6 +314,24 @@ mod trial {
         );
     }
 
+    fn all_sixty(helper: &mut Helper, run: &Path) {
+        for n in 1..=60 {
+            let mut line = String::new();
+            while !line.contains(r#""say":"ask""#) {
+                line.clear();
+                let read = helper.from.read_line(&mut line).unwrap();
+                let words =
+                    |name| fs::read_to_string(run.join("log").join(name)).unwrap_or_default();
+                assert!(
+                    read > 0 && !line.contains(r#""say":"ended""#),
+                    "request {n} did not come: {line}{}{}",
+                    words("stdout.log"),
+                    words("stderr.log")
+                );
+            }
+        }
+    }
+
     /// Many requests at once: 60 of 15 KB, more than a pipe holds.
     fn many(run: &Path, wall_ms: u64) -> Helper {
         fs::create_dir(run.join("in")).unwrap();
@@ -324,7 +342,7 @@ mod trial {
         .unwrap();
         let mut helper = Helper::new();
         let program = shell(
-            r"(for /L %i in (1,1,60) do @copy in\a.json ask\%i.json >nul)& for /L %i in (0,0,1) do @rem",
+            r"(for /L %i in (1,1,60) do @copy in\a.json ask\%i.json)& for /L %i in (0,0,1) do @rem",
             "for i in {1..60}; do cat in/a.json > ask/$i.json; done; while :; do sleep 0.1; done",
         );
         helper.tell(&asked(run, "trial", program, wall_ms));
@@ -340,9 +358,7 @@ mod trial {
         let run = tempfile::tempdir().unwrap();
         let mut helper = many(run.path(), 3_000);
         std::thread::sleep(Duration::from_secs(8));
-        for _ in 0..60 {
-            helper.hear("ask");
-        }
+        all_sixty(&mut helper, run.path());
         let end = helper.hear("ended");
         assert_eq!(end["limit"], "wall_ms", "{end}");
         let took = end["ended_ms"].as_i64().unwrap() - end["started_ms"].as_i64().unwrap();
@@ -356,9 +372,7 @@ mod trial {
         }
         let run = tempfile::tempdir().unwrap();
         let mut helper = many(run.path(), 60_000);
-        for _ in 0..60 {
-            helper.hear("ask");
-        }
+        all_sixty(&mut helper, run.path());
         let begun = Instant::now();
         for n in 1..=60 {
             helper.tell(&json!({ "do": "answer", "n": n, "answer": { "ok": {} } }));
