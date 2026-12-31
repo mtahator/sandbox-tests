@@ -1,5 +1,4 @@
-//! Systems without a place, macOS among them. Its only ready way, `sandbox-exec`, is called deprecated by
-//! Apple and has no documented language of rules. So nothing runs.
+//! Systems without a place. Nothing runs.
 
 use std::io;
 use std::path::Path;

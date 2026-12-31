@@ -4,18 +4,17 @@
 //! A gate stands before the program: while it is shut, the limits are read back from the kernel, and only
 //! then the program begins.
 
-use std::fmt::Write as _;
 use std::fs;
-use std::hash::{BuildHasher, RandomState};
-use std::io::{self, PipeReader, PipeWriter, Read, Write as _};
-use std::os::fd::{AsFd, AsRawFd, OwnedFd};
+use std::io::{self, PipeReader, PipeWriter, Write as _};
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use super::unix::{GATE, for_child, keep_open_files, opened, random, variables, why};
+pub use super::unix::{free, ready};
 use super::{Asked, Caps, Counted, PARTS, Program};
 use crate::words::{Held, Limits};
 
@@ -29,11 +28,6 @@ pub const NOT_COVERED: &[&str] = &[
 
 /// A package may bring one of its own, whose path is then fixed when this is built; else it is the system's.
 const BWRAP: [Option<&str>; 2] = [option_env!("QL_PLACE_BWRAP"), Some("/usr/bin/bwrap")];
-/// The program waits here until we have read back what holds it. If we end before, it reads the end of the
-/// line and ends too. Bubblewrap ties its life to ours only after it has begun, hence the first word.
-const GATE: &str =
-    r#"echo >&"$1"; read -r -u "$2" || exit 97; eval "exec $1>&- $2<&-"; shift 2; exec "$@""#;
-
 /// Name of the system and its release, such as `ubuntu-24.04-x86_64`.
 #[must_use]
 pub fn name() -> String {
@@ -58,53 +52,6 @@ pub fn memory() -> u64 {
     let all = text.lines().find_map(|l| l.strip_prefix("MemTotal:"));
     let kilo = all.and_then(|v| v.trim().trim_end_matches(" kB").parse::<u64>().ok());
     kilo.unwrap_or(0) * 1024
-}
-
-/// Tries the whole way with `true`, a harmless program of the system.
-///
-/// # Errors
-/// What could not be had, for a person.
-pub fn ready() -> io::Result<Caps> {
-    let folder = std::env::temp_dir().join(format!("ql-place-check-{}", random()));
-    fs::create_dir(&folder)?;
-    let tried = (|| {
-        for part in ["out", "tmp"] {
-            fs::create_dir(folder.join(part))?;
-        }
-        let mut program = start(&Asked {
-            folder: &folder,
-            program: Path::new("/usr/bin/true"),
-            args: &[],
-            env: vec![],
-            libraries: &[],
-            limits: Limits {
-                wall_ms: 10_000,
-                memory_bytes: 256 << 20,
-                cpus: 1.0,
-                processes: 32,
-                disk_bytes: 1 << 20,
-            },
-        })?;
-        let caps = program.caps();
-        program.wake()?;
-        match program.wait(Duration::from_secs(10))? {
-            Some(0) => program.stop().map(|()| caps),
-            end => Err(io::Error::other(format!(
-                "a harmless program ended with {end:?} and not with 0"
-            ))),
-        }
-    })();
-    let _ = fs::remove_dir_all(&folder);
-    tried
-}
-
-/// Bytes that are free on the disk of this folder.
-///
-/// # Errors
-/// The system cannot say.
-pub fn free(folder: &Path) -> io::Result<u64> {
-    let disk = rustix::fs::statvfs(folder)?;
-    Ok(disk.f_bavail.saturating_mul(disk.f_frsize))
 }
 
 /// Bytes of a file that its length does not tell: none here.
@@ -143,7 +90,7 @@ fn version(of: &str) -> (u32, u32) {
 /// # Errors
 /// Something of the place could not be had. Then nothing runs.
 pub fn start(asked: &Asked) -> io::Result<Box<dyn Program>> {
-    super::unix::keep_open_files();
+    keep_open_files();
     let rules = filter()?;
     let bwrap = bubblewrap()?;
     let control = asked.folder.join("control");
@@ -190,7 +137,17 @@ pub fn start(asked: &Asked) -> io::Result<Box<dyn Program>> {
         .args([says.as_raw_fd().to_string(), waits.as_raw_fd().to_string()])
         // Its variables come only now: some of them would make the shell of the gate run something else.
         .args(["/usr/bin/env", "-i"])
-        .args(variables(asked)?)
+        .args(variables(
+            asked,
+            &[
+                ("PATH", "/usr/bin"),
+                ("HOME", "/w/tmp"),
+                ("TMPDIR", "/w/tmp"),
+                ("TEMP", "/w/tmp"),
+                ("LANG", "C.UTF-8"),
+                ("PYTHONDONTWRITEBYTECODE", "1"),
+            ],
+        )?)
         .arg(asked.program)
         .args(asked.args)
         .stdin(Stdio::null())
@@ -209,7 +166,8 @@ pub fn start(asked: &Asked) -> io::Result<Box<dyn Program>> {
         ended: None,
     };
     if !opened(said) {
-        return Err(run.why());
+        let _ = run.stop();
+        return Err(why(run.output.take().map(|(_, errors)| errors)));
     }
     // Inside, and waiting. If anything is not as asked, it is dropped here and never ran.
     let caps = run.caps();
@@ -219,49 +177,6 @@ pub fn start(asked: &Asked) -> io::Result<Box<dyn Program>> {
         ));
     }
     Ok(Box::new(run))
-}
-
-/// All variables of the program, as `env` takes them.
-fn variables(asked: &Asked) -> io::Result<Vec<String>> {
-    if asked.program.to_string_lossy().contains('=') {
-        return Err(io::Error::other("the path of the program holds a `=`"));
-    }
-    let own = [
-        ("PATH", "/usr/bin"),
-        ("HOME", "/w/tmp"),
-        ("TMPDIR", "/w/tmp"),
-        ("TEMP", "/w/tmp"),
-        ("LANG", "C.UTF-8"),
-        ("PYTHONDONTWRITEBYTECODE", "1"),
-    ];
-    let given = |name: &str| asked.env.iter().any(|(own, _)| own == name);
-    Ok(own
-        .into_iter()
-        .filter(|(name, _)| !given(name))
-        .map(|(name, value)| format!("{name}={value}"))
-        .chain(
-            asked
-                .env
-                .iter()
-                .map(|(name, value)| format!("{name}={value}")),
-        )
-        .collect())
-}
-
-/// Whether the gate spoke within ten seconds.
-fn opened(mut said: PipeReader) -> bool {
-    let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = tx.send(matches!(said.read(&mut [0]), Ok(1)));
-    });
-    rx.recv_timeout(Duration::from_secs(10)) == Ok(true)
-}
-
-/// The same line under a number of 20 or more, open to the child: 8 and 9 are taken below.
-fn for_child(line: impl AsFd) -> io::Result<OwnedFd> {
-    let line = rustix::io::fcntl_dupfd_cloexec(line, 20)?;
-    rustix::io::fcntl_setfd(&line, rustix::io::FdFlags::empty())?;
-    Ok(line)
 }
 
 /// What Bubblewrap reads from a file, each word ended with zero.
@@ -371,21 +286,6 @@ impl Run {
             }),
         }
     }
-
-    /// Why the place did not open, in the words of the system.
-    fn why(&mut self) -> io::Error {
-        let _ = self.stop();
-        let mut text = String::new();
-        if let Some((_, errors)) = self.output.take() {
-            let _ = errors.take(2000).read_to_string(&mut text);
-        }
-        let text = text.trim();
-        let mut why = String::from("this system did not open the place");
-        if !text.is_empty() {
-            let _ = write!(why, ": {text}");
-        }
-        io::Error::other(why)
-    }
 }
 
 impl Program for Run {
@@ -493,11 +393,6 @@ fn percent(cpus: f64) -> u64 {
     )]
     let percent = (cpus * 100.0).clamp(1.0, 102_400.0) as u64;
     percent
-}
-
-fn random() -> String {
-    let part = || RandomState::new().hash_one(std::process::id());
-    format!("{:016x}{:016x}", part(), part())
 }
 
 /// Refused calls of x86-64: other programs, mounts, new spaces, keys, the kernel itself, and ways around a

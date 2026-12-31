@@ -477,6 +477,7 @@ impl Program for Run {
             memory_peak: limits.map_or(0, |l| l.PeakJobMemoryUsed as u64),
             alive: used.ok().map(|u| u.ActiveProcesses),
             memory_hit: self.memory_hit,
+            crowded: false,
         }
     }
 

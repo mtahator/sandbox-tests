@@ -28,6 +28,9 @@ fn main() -> ExitCode {
             true
         }
         Some("run") => hold(),
+        // Not for people: `run` starts it on macOS, to end the program if `run` itself is killed.
+        #[cfg(target_os = "macos")]
+        Some("guard") => std::env::args().nth(2).is_some_and(|id| system::guard(&id)),
         _ => {
             eprintln!("Usage: ql-place check | run | clean");
             false

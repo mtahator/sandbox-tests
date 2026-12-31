@@ -130,7 +130,11 @@ pub struct Check {
     pub proven: bool,
     /// A build for trials. The app must refuse it.
     pub trial: bool,
-    /// How the limit of processors is held here; that of memory and processes always holds, or it is not ready.
+    /// How the limit of memory is held here.
+    pub memory: Held,
+    /// How that of processes is held.
+    pub processes: Held,
+    /// How that of processors is held.
     pub cpus: Held,
     /// `border` or `separation`, in the words of the maker of what stands below.
     pub strength: &'static str,
@@ -201,6 +205,8 @@ pub enum LimitName {
     MemoryBytes,
     /// Disk.
     DiskBytes,
+    /// Processes, where they are watched. Where the system refuses the next one, a run goes on.
+    Processes,
 }
 
 /// The end of a run.

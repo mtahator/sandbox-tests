@@ -1,0 +1,79 @@
+; What a run may do on macOS. Everything that is not named here is refused by the first rule: the network, other
+; programs, services of the system (screen, clipboard, keychain, printers, starting programs outside), devices,
+; settings. Written by us, after the way of openai/codex and Chromium.
+;
+; The parts that differ from run to run come as parameters; the lines for them are added in `macos.rs`.
+(version 1)
+(deny default)
+
+; Its own processes. Each of them inherits these rules and cannot drop them.
+(allow process-fork)
+(allow signal (target same-sandbox))
+(allow process-info* (target same-sandbox))
+
+; The mark. No service has this name. By it the helper finds every process of the run, whatever that did.
+(allow mach-lookup (global-name (param "MARK")))
+
+; The system's programs and libraries.
+(allow process-exec* file-map-executable
+  (subpath "/bin")
+  (subpath "/usr/bin")
+  (subpath "/usr/lib")
+  (subpath "/System/Library/Frameworks")
+  (subpath "/System/Library/PrivateFrameworks"))
+(allow file-read*
+  (literal "/")
+  (subpath "/bin")
+  (subpath "/usr/bin")
+  (subpath "/usr/lib")
+  (subpath "/usr/share")
+  (subpath "/System/Library/Frameworks")
+  (subpath "/System/Library/PrivateFrameworks")
+  (subpath "/System/Cryptexes")
+  (subpath "/System/Volumes/Preboot/Cryptexes")
+  (literal "/System/Library/CoreServices/SystemVersion.plist")
+  (subpath "/private/var/db/timezone")
+  (literal "/private/etc/localtime")
+  (subpath "/private/var/select")
+  (literal "/dev/random")
+  (literal "/dev/urandom"))
+(allow file-read-metadata
+  (literal "/etc")
+  (literal "/tmp")
+  (literal "/var")
+  (literal "/usr")
+  (literal "/System")
+  (literal "/System/Library")
+  (literal "/dev"))
+(allow file-read* file-write-data
+  (literal "/dev/null")
+  (literal "/dev/zero")
+  (literal "/dev/dtracehelper"))
+; Its own open files by their number.
+(allow file-read-data file-read-metadata file-write-data (subpath "/dev/fd"))
+
+; What kind of computer this is. Not: other processes, their arguments, the network.
+(allow sysctl-read
+  (sysctl-name-prefix "hw.")
+  (sysctl-name-prefix "machdep.cpu.")
+  (sysctl-name "kern.argmax")
+  (sysctl-name "kern.hostname")
+  (sysctl-name "kern.maxfilesperproc")
+  (sysctl-name "kern.maxproc")
+  (sysctl-name "kern.ngroups")
+  (sysctl-name "kern.osproductversion")
+  (sysctl-name "kern.osrelease")
+  (sysctl-name "kern.ostype")
+  (sysctl-name "kern.osvariant_status")
+  (sysctl-name "kern.osversion")
+  (sysctl-name "kern.secure_kernel")
+  (sysctl-name "kern.sysv.semmns")
+  (sysctl-name "kern.usrstack64")
+  (sysctl-name "kern.version")
+  (sysctl-name "sysctl.proc_cputype")
+  (sysctl-name "vm.loadavg"))
+
+; Locks between the processes of Python's `multiprocessing`, and the mark by which OpenMP counts itself.
+(allow ipc-posix-sem (ipc-posix-name-regex #"^/mp-"))
+(allow ipc-posix-shm-read-data ipc-posix-shm-write-create ipc-posix-shm-write-unlink
+  (ipc-posix-name-regex #"^/__KMP_REGISTERED_LIB_[0-9]+$"))

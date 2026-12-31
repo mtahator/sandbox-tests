@@ -13,13 +13,18 @@ mod here;
 #[cfg(target_os = "linux")]
 #[path = "linux.rs"]
 mod here;
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(target_os = "macos")]
+#[path = "macos.rs"]
+mod here;
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 #[path = "other.rs"]
 mod here;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod unix;
 
+#[cfg(target_os = "macos")]
+pub use here::guard;
 pub use here::{NOT_COVERED, STRENGTH, clean, free, hidden, memory, name, ready, start};
 
 /// The parts of a run's folder that its program sees, where they are there, and whether it may write.
@@ -52,7 +57,7 @@ pub struct Asked<'a> {
     pub limits: Limits,
 }
 
-/// The caps that the system holds, read back after the start.
+/// How the caps are held, read back after the start where the system holds them itself.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Caps {
     /// Memory.
@@ -74,6 +79,8 @@ pub struct Counted {
     pub alive: Option<u32>,
     /// The system refused memory or ended a program for it.
     pub memory_hit: bool,
+    /// It was ended for too many processes, where the system does not refuse them itself.
+    pub crowded: bool,
 }
 
 /// A program that is held. Dropping it ends everything it started.

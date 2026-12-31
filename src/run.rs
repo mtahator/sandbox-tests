@@ -34,13 +34,16 @@ const MADE: [&str; 5] = ["out", "tmp", "log", "ask", "answer"];
 pub fn check() -> Check {
     let system = system::name();
     let ready = system::ready();
+    let caps = ready.as_ref().copied().unwrap_or_default();
     Check {
         version: VERSION,
         program: env!("CARGO_PKG_VERSION"),
         proven: proven(&system),
         system,
         ready: ready.is_ok(),
-        cpus: ready.as_ref().map_or(Held::None, |caps| caps.cpus),
+        memory: caps.memory,
+        processes: caps.processes,
+        cpus: caps.cpus,
         why_not: ready.err().map(|e| e.to_string()),
         memory_bytes: system::memory(),
         trial: TRIAL,
@@ -341,6 +344,9 @@ impl Watch<'_> {
                 // A program that got no memory ends in its own way; the reason is the limit.
                 Ok(Some(_)) if program.counted().memory_hit => {
                     return over(LimitName::MemoryBytes, "memory");
+                }
+                Ok(Some(_)) if program.counted().crowded => {
+                    return over(LimitName::Processes, "processes");
                 }
                 Ok(Some(code)) => return exit(code),
                 Ok(None) => {}

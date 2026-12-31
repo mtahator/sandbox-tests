@@ -70,7 +70,7 @@ fn shell(windows: &str, _linux: &str) -> (Value, Value) {
 }
 #[cfg(not(windows))]
 fn shell(_windows: &str, linux: &str) -> (Value, Value) {
-    (json!("/usr/bin/bash"), json!(["-c", linux]))
+    (json!("/bin/bash"), json!(["-c", linux]))
 }
 
 fn asked(folder: &Path, who: &str, (program, args): (Value, Value), wall_ms: u64) -> Value {
@@ -156,8 +156,13 @@ mod trial {
         );
         helper.tell(&asked(run.path(), "trial", program, 20_000));
         let started = helper.hear("started");
-        assert_eq!(started["limits"]["memory_bytes"], "blocked");
-        assert_eq!(started["limits"]["processes"], "blocked");
+        let held = if cfg!(target_os = "macos") {
+            "watched"
+        } else {
+            "blocked"
+        };
+        assert_eq!(started["limits"]["memory_bytes"], held);
+        assert_eq!(started["limits"]["processes"], held);
         let end = helper.hear("ended");
         assert_eq!(
             (&end["reason"], &end["code"]),

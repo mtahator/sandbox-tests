@@ -3,12 +3,18 @@ name: attacks
 
 on:
   workflow_dispatch:
+    inputs:
+      only:
+        description: One system, or all
+        type: choice
+        options: [all, linux, windows, macos]
+        default: all
 
 permissions:
   contents: read
 
 concurrency:
-  group: attacks-${{ github.ref }}
+  group: attacks-${{ github.ref }}-${{ inputs.only }}
   cancel-in-progress: true
 
 defaults:
@@ -20,6 +26,7 @@ env:
 
 jobs:
   linux:
+    if: inputs.only == 'all' || inputs.only == 'linux'
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
@@ -56,6 +63,7 @@ jobs:
 
   # Ubuntu 24.04 as it comes lets no program make a space of its own: nothing may start there.
   linux-not-ready:
+    if: inputs.only == 'all' || inputs.only == 'linux'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -72,6 +80,7 @@ jobs:
           QL_PLACE: ${{ github.workspace }}/target/release/ql-place
 
   windows:
+    if: inputs.only == 'all' || inputs.only == 'windows'
     strategy:
       fail-fast: false
       matrix:
@@ -103,6 +112,7 @@ jobs:
 
   # The same attacks by an account without the rights of an administrator, made here and gone with the machine.
   windows-ordinary-account:
+    if: inputs.only == 'all' || inputs.only == 'windows'
     runs-on: windows-2025
     timeout-minutes: 40
     steps:
@@ -114,18 +124,31 @@ jobs:
       - run: ./attacks/ordinary.ps1
         shell: pwsh
 
-  # There is no place on macOS yet. The program must build there, say so, and start nothing.
+  # Two processors: Apple's and Intel's.
   macos:
-    runs-on: macos-15
-    timeout-minutes: 20
+    if: inputs.only == 'all' || inputs.only == 'macos'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
-      - run: cargo test --locked --features trial
       - run: cargo build --locked --release --features trial
-      - run: python3 -B -m runner not-ready "$HOME/ql"
-        working-directory: attacks
+      - run: echo "QL_PLACE=$PWD/target/release/ql-place" >> "$GITHUB_ENV"
+      - run: '"$QL_PLACE" check'
+      - run: cargo test --locked --features trial
         env:
-          QL_PLACE: ${{ github.workspace }}/target/release/ql-place
+          QL_MUST_BE_READY: 1
+      - name: what the rules refused
+        if: failure()
+        run: sudo log show --last 5m --style compact --predicate 'eventMessage CONTAINS "deny("' | tail -80
+      - name: the machine
+        if: always()
+        run: |
+          sw_vers; sysctl hw.ncpu hw.memsize kern.maxprocperuid; which -a python3
+          for p in $(which -a python3); do $p -c 'import sys,os; print(sys.version.split()[0], os.path.realpath(sys.executable), sys.base_prefix)'; done
