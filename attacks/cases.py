@@ -517,7 +517,10 @@ def limits_answer(world, case, off=()):
         whole_place = case == WHOLE
         code, held, whole, hit, took, text = small(["hold", "RUN"], None, 20 if whole_place or not limited or "time" in off else PATIENCE,
                                                    PATIENCE if whole_place else 0)
-        ended = held == 1 and took < PATIENCE + 2 and ("time" in hit if whole_place else code is None)
+        # Since Windows 11 24H2 the system itself gives such a lock to no program in a container (error 5, all three
+        # kinds). Before it the program must have had the lock, or nothing was tried.
+        refused = WINDOWS and sys.getwindowsversion().build >= 26100 and "the system says [5]" in text
+        ended = (held == 1 or refused) and took < PATIENCE + 2 and ("time" in hit if whole_place else code is None)
         put(answer, "time, while it holds up whoever reads its request", True if whole else False if ended else None,
             f"ended after {took:.2f} s, cap {PATIENCE}: {text[-200:]!r}")
     watch = limited and "disk" not in off
