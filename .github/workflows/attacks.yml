@@ -1,0 +1,131 @@
+# The attack tests of `ql-place`, on throw-away machines of GitHub. Started by hand only. No secret is used.
+name: attacks
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: attacks-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  RUST: 1.99.1
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -q && sudo apt-get install -yq bubblewrap xvfb
+      - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
+      # A service manager of the user, as after a sign-in: the place asks it for its scope.
+      - name: sign in
+        run: |
+          sudo loginctl enable-linger "$(id -un)"
+          for _ in $(seq 50); do [ -S "/run/user/$(id -u)/bus" ] && break; sleep .2; done
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"
+          bwrap --version; uname -r; nproc; systemctl --version | head -1
+      - run: cargo test --locked --features trial
+        env:
+          QL_MUST_BE_READY: 1
+      - run: cargo build --locked --release --features trial
+      - run: echo "QL_PLACE=$PWD/target/release/ql-place" >> "$GITHUB_ENV"
+      - run: '"$QL_PLACE" check'
+      - run: /usr/bin/python3 -B -m unittest discover -s tests
+        working-directory: attacks
+      - run: /usr/bin/python3 -B -m runner prepare "$HOME/ql"
+        working-directory: attacks
+      - run: /usr/bin/python3 -B -m runner all "$HOME/ql"
+        working-directory: attacks
+      - name: answers
+        if: always()
+        run: cat "$HOME"/ql/answers/*.json
+      - run: /usr/bin/python3 -B -m runner judge "$HOME/ql"
+        working-directory: attacks
+
+  # Ubuntu 24.04 as it comes lets no program make a space of its own: nothing may start there.
+  linux-not-ready:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -q && sudo apt-get install -yq bubblewrap
+      - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
+      - run: cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns; ls /etc/apparmor.d | grep -i bwrap || true
+      - run: cargo build --locked --release --features trial
+      - run: /usr/bin/python3 -B -m runner not-ready "$HOME/ql"
+        working-directory: attacks
+        env:
+          QL_PLACE: ${{ github.workspace }}/target/release/ql-place
+
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
+      - run: cargo test --locked --features trial
+        env:
+          QL_MUST_BE_READY: 1
+      - run: cargo build --locked --release --features trial
+      - run: echo "QL_PLACE=$(cygpath -w "$PWD/target/release/ql-place.exe")" >> "$GITHUB_ENV"
+      - run: '"$QL_PLACE" check'
+      - run: python -B -m unittest discover -s tests
+        working-directory: attacks
+      - run: python -B -m runner prepare "$RUNNER_TEMP/ql"
+        working-directory: attacks
+      - run: python -B -m runner all "$RUNNER_TEMP/ql"
+        working-directory: attacks
+      - name: answers
+        if: always()
+        run: cat "$RUNNER_TEMP"/ql/answers/*.json
+      - run: python -B -m runner judge "$RUNNER_TEMP/ql"
+        working-directory: attacks
+
+  # The same attacks by an account without the rights of an administrator, made here and gone with the machine.
+  windows-ordinary-account:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
+      - run: cargo build --locked --release --features trial
+      - run: ./attacks/ordinary.ps1
+        shell: pwsh
+
+  # There is no place on macOS yet. The program must build there, say so, and start nothing.
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
+      - run: cargo test --locked --features trial
+      - run: cargo build --locked --release --features trial
+      - run: python3 -B -m runner not-ready "$HOME/ql"
+        working-directory: attacks
+        env:
+          QL_PLACE: ${{ github.workspace }}/target/release/ql-place

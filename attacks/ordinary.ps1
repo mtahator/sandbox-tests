@@ -1,0 +1,41 @@
+# Runs the attacks as an ordinary account of this throw-away machine. Refuses everywhere else.
+$ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'refused: not a throw-away machine' }
+
+$name, $root = 'ordinary', 'C:\ql-ordinary'
+$words = [guid]::NewGuid().ToString() + 'Aa1!'
+$secret = ConvertTo-SecureString $words -AsPlainText -Force
+New-LocalUser $name -Password $secret | Out-Null
+Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $name
+# The test lays links; without this an ordinary account may not make any.
+$key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
+New-Item $key -Force | Out-Null
+Set-ItemProperty $key AllowDevelopmentWithoutDevLicense 1 -Type DWord
+
+New-Item -ItemType Directory $root | Out-Null
+Copy-Item (Join-Path $PSScriptRoot '..\attacks') $root -Recurse
+Copy-Item (Join-Path $PSScriptRoot '..\target\release\ql-place.exe') $root
+icacls $root /grant "${name}:(OI)(CI)M" /Q | Out-Null
+
+$python = (Get-Command python).Source
+@"
+@echo off
+set GITHUB_ACTIONS=true
+set RUNNER_ENVIRONMENT=github-hosted
+set GITHUB_SHA=$env:GITHUB_SHA
+set QL_PLACE=$root\ql-place.exe
+set PATH=$(Split-Path $python);%PATH%
+cd /d $root\attacks
+whoami /groups
+"%QL_PLACE%" check
+python -B -m runner prepare $root\ql && python -B -m runner all $root\ql
+python -B -m runner judge $root\ql
+echo %ERRORLEVEL% > $root\code
+"@ | Set-Content "$root\go.cmd" -Encoding ascii
+
+$who = [pscredential]::new($name, $secret)
+$run = Start-Process cmd.exe "/d /c $root\go.cmd > $root\said.txt 2>&1" -Credential $who -LoadUserProfile -WorkingDirectory $root -PassThru -Wait
+Get-Content "$root\said.txt"
+Get-ChildItem "$root\ql\answers\*.json" -ErrorAction SilentlyContinue | Get-Content
+if (-not (Test-Path "$root\code")) { throw "it ended early ($($run.ExitCode))" }
+exit [int](Get-Content "$root\code")

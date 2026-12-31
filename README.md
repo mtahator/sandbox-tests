@@ -1,0 +1,50 @@
+# ql-place
+
+A small program that runs one other program in a safe place: no network, only the folders it was given, limits for time, memory, processors, processes and disk, and an end that takes everything with it. It speaks with its caller in lines of JSON, so a crash or a hang here never touches the caller.
+
+**State: not yet proven on any system.** `proven.json` is empty, so the program refuses code of an agent everywhere. A system (its kind, build and processor) is added only after a green run of the attack tests in [`attacks`](attacks/README.md).
+
+## What stands below
+
+| System | Made of | Kind |
+|---|---|---|
+| Windows 10 and 11 | A less-privileged AppContainer, a job object, a window station and desktop of its own, a token that can only refuse. All of it is Windows itself; no administrator, account, service or firewall rule | border |
+| Linux, x86-64 | The system's [Bubblewrap](https://github.com/containers/bubblewrap), a scope of the user's systemd, a filter for system calls | separation |
+| macOS | Nothing yet. The program says that it is not ready | none |
+
+Where the place cannot be made, or the limits of memory and processes (on Windows also of processors) cannot be read back, nothing runs. A limit of processors that Linux does not hold is reported as `none`. There is no way around that and no switch for it.
+
+## Use
+
+```
+ql-place check      one line: ready or not and why, proven or not, what a run can reach all the same
+ql-place run        reads lines, the first one says what to run
+ql-place clean      takes away what a killed helper left
+```
+
+```
+> {"do":"run","version":1,"who":"agent","folder":"/runs/7","program":"/env/bin/python3","args":["code/main.py"],
+   "libraries":["/env"],"limits":{"wall_ms":60000,"memory_bytes":1073741824,"cpus":1,"processes":32,"disk_bytes":104857600}}
+< {"say":"started","limits":{…how each one is held…},"not_covered":[…]}
+< {"say":"ask","n":1,"request":{…}}
+> {"do":"answer","n":1,"answer":{…},"file":"/store/abc"}
+> {"do":"stop"}
+< {"say":"ended","reason":"exit","code":0,…}
+```
+
+Each `run` line is one line; it is broken here to be read. The full list is [`src/words.rs`](src/words.rs).
+
+**The folder of a run.** The caller lays `code`, `in`, `own` and `params.json`; the program reads them and cannot change them. The helper makes `out`, `tmp` and `ask`, which the program may write, `answer`, which it may only read, and `log`, which it never sees. A folder is used once.
+
+**Asking for the internet.** The program has no network. It writes `ask/<n>.json.part` and renames it to `ask/<n>.json`; the caller decides, and the answer comes as `answer/<n>.json`, a fetched file as `answer/<n>.data`. What a program asks is data and may lie.
+
+**The end.** When the caller goes away, the run ends. When the helper is killed, Windows closes the job and Bubblewrap dies with its parent, so the program ends too.
+
+## What it changes on Windows
+A profile of the run's identity (a folder below `%LOCALAPPDATA%\Packages` and its entry in the person's registry), removed at the end or by `clean`; rights of that identity on the run's own folder, taken back at the end; and a reading right for one mark on each folder in `libraries`, which stays. After a killed helper, rights of its dead identity may stay on that run's own folder.
+
+## Licence
+The files here are our own: [LICENSE.md](LICENSE.md). What the program is built with: [THIRD-PARTY.md](THIRD-PARTY.md).
+
+## Update
+[`UPDATE.md`](UPDATE.md): a new version, the same tests, and the old version stays where they fail.
