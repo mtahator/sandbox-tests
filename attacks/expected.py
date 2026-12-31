@@ -233,10 +233,14 @@ REFUSALS = {
                  # Both report only that no service answers. That it is the place: the ports above
                  # are refused for want of rights, and without the container the same calls work.
                  "store of passwords: our own mark": ("WinError 1702",),
+                 # The library gives up before it asks (5 before the person's settings were shut). The service that
+                 # has the key is behind the port and the pipe of `lsass`, which are tried apart and refused.
+                 "open what the person's key locked: our own mark": ("WinError 14",),
                  **dict.fromkeys(["task scheduler: connect", "background transfers: connect",
                                   "management service (WMI): make its object"], ("COM 0x80070005",)),
-                 # The same: no service answers, and without the container it does.
-                 "printers: ask for the list": ("WinError 1722",), "port of the system: spoolss": (),
+                 # The same: the library makes no way to the service without the person's settings (1722 before they
+                 # were shut), and without the container it answers.
+                 "printers: ask for the list": ("WinError 1702",), "port of the system: spoolss": (),
                  # The call itself tells nothing. The test looks for the file, and finds it without the container.
                  "the shell starts a program outside": ("witness",)},
         "session": {**dict.fromkeys(SESSION, RIGHTS),

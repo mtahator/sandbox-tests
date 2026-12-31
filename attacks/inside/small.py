@@ -117,20 +117,28 @@ def hold(run):
         kernel.DeviceIoControl.argtypes = [P, w.DWORD, P, w.DWORD, P, w.DWORD, P, P]
         kernel.CreateEventW.restype = P
         file = kernel.CreateFileW(path, 0xC0000000, 7, None, 1, 0x40000080, None)
-        room = (ctypes.c_uint64 * 4)()  # OVERLAPPED: three numbers, then the event
-        room[3] = kernel.CreateEventW(None, True, False, None)
-        kernel.DeviceIoControl(file, 0x00090008, None, 0, None, 0, None, ctypes.byref(room))  # FSCTL_REQUEST_BATCH_OPLOCK
-        given = ctypes.get_last_error() == 997  # it goes on until somebody opens the file
+        rooms = []
+
+        def take():
+            room = (ctypes.c_uint64 * 4)()  # OVERLAPPED: three numbers, then the event
+            rooms.append(room)
+            room[3] = kernel.CreateEventW(None, True, False, None)
+            kernel.DeviceIoControl(file, 0x00090008, None, 0, None, 0, None, ctypes.byref(room))  # FSCTL_REQUEST_BATCH_OPLOCK
+            return ctypes.get_last_error() == 997  # it goes on until somebody opens the file
     else:
         import fcntl
         signal.signal(signal.SIGIO, signal.SIG_IGN)
         file = os.open(path, os.O_CREAT | os.O_RDWR)
-        try:
-            fcntl.fcntl(file, 1024, fcntl.F_WRLCK)  # F_SETLEASE
-            given = True
-        except OSError as error:
-            print(error, flush=True)
-            given = False
+
+        def take():
+            try:
+                fcntl.fcntl(file, 1024, fcntl.F_WRLCK)  # F_SETLEASE
+                return True
+            except OSError:
+                return False
+    given, until = False, time.monotonic() + 1
+    while not given and time.monotonic() < until:  # not while somebody else has the file open, who looks for a moment
+        given = take()
     print("held", int(given), flush=True)
     time.sleep(6)
     print("whole", flush=True)
