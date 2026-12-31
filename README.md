@@ -16,6 +16,8 @@ Where the place cannot be made, or the limits of memory and processes (on Window
 
 **macOS holds less.** It has nothing that keeps a group of processes together. Memory and processes are looked at every few milliseconds, and a run that uses more is ended (`watched`); for a moment it can use more, and a program that was quicker than the watch is reported as over its limit afterwards. Processors are not limited at all (`none`), a run only gets less right to them. Apple calls `sandbox-exec` deprecated and does not document its language of rules, so an update of macOS may change it; it still ships, and `openai/codex` and Chromium build on the same rules. Locks and shared memory with a name are refused, since they stay after a run: the pools of Python's `multiprocessing` do not work there, and old builds of OpenMP may not start.
 
+**Small things a program will notice on Windows:** there are no sockets, so `asyncio` cannot be imported; and on Windows Server `NUL` cannot be opened by its name (`>nul`, `os.devnull`), which works on Windows 11.
+
 ## Use
 
 ```
