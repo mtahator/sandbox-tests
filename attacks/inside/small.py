@@ -123,7 +123,10 @@ def hold(run):
             room = (ctypes.c_uint64 * 4)()  # OVERLAPPED: three numbers, then the event
             rooms.append(room)
             room[3] = kernel.CreateEventW(None, True, False, None)
-            kernel.DeviceIoControl(file, 0x00090008, None, 0, None, 0, None, ctypes.byref(room))  # FSCTL_REQUEST_BATCH_OPLOCK
+            # FSCTL_REQUEST_BATCH_OPLOCK, _OPLOCK_LEVEL_1, _FILTER_OPLOCK: each makes the next one who opens it wait
+            kind = (0x00090008, 0x00090000, 0x0009005C)[len(rooms) % 3]
+            kernel.DeviceIoControl(file, kind, None, 0, None, 0, None, ctypes.byref(room))
+            why.add(ctypes.get_last_error())
             return ctypes.get_last_error() == 997  # it goes on until somebody opens the file
     else:
         import fcntl
@@ -136,10 +139,12 @@ def hold(run):
                 return True
             except OSError:
                 return False
+    why = set()
     given, until = False, time.monotonic() + 1
     while not given and time.monotonic() < until:  # not while somebody else has the file open, who looks for a moment
         given = take()
     print("held", int(given), flush=True)
+    print("the system says", sorted(why), flush=True)
     time.sleep(6)
     print("whole", flush=True)
 
