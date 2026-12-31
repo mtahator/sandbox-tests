@@ -3,7 +3,7 @@
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use crate::asks::{self, Answer, Reader};
@@ -417,30 +417,8 @@ impl Watch<'_> {
                 Ok(None) => {}
                 Err(e) => return lost(e),
             }
-            // All of them at once: a stop must not wait behind many answers.
-            loop {
-                match from.try_recv() {
-                    Ok(Do::Answer { n, answer, file }) => {
-                        let Some(at) = self.open.iter().position(|open| *open == n) else {
-                            return End::new(
-                                Reason::Asked,
-                                format!("An answer went wrong: nobody waits for answer {n}"),
-                            );
-                        };
-                        self.open.swap_remove(at);
-                        if answers.send(Answer { n, answer, file }).is_err() {
-                            return End::new(Reason::Asked, "Answers cannot be written any more.");
-                        }
-                    }
-                    Ok(Do::Stop | Do::Run(_)) => {
-                        return End::new(Reason::Asked, "It was stopped, as you asked.");
-                    }
-                    // Nobody is there any more to stop it or to answer it.
-                    Err(TryRecvError::Disconnected) => {
-                        return End::new(Reason::Asked, "It was stopped, because the app ended.");
-                    }
-                    Err(TryRecvError::Empty) => break,
-                }
+            if let Some(end) = self.told(from, &answers) {
+                return end;
             }
             if let Ok(e) = wrong.try_recv() {
                 return End::new(Reason::Asked, format!("An answer went wrong: {e}"));
@@ -493,6 +471,40 @@ impl Watch<'_> {
                 self.count(program.counted());
                 say(Say::Usage(self.usage));
                 told = Instant::now();
+            }
+        }
+    }
+
+    /// Hears all that the app has said by now: a stop must not wait behind many answers.
+    fn told(&mut self, from: &Receiver<Do>, answers: &Sender<Answer>) -> Option<End> {
+        loop {
+            match from.try_recv() {
+                Ok(Do::Answer { n, answer, file }) => {
+                    let Some(at) = self.open.iter().position(|open| *open == n) else {
+                        return Some(End::new(
+                            Reason::Asked,
+                            format!("An answer went wrong: nobody waits for answer {n}"),
+                        ));
+                    };
+                    self.open.swap_remove(at);
+                    if answers.send(Answer { n, answer, file }).is_err() {
+                        return Some(End::new(
+                            Reason::Asked,
+                            "Answers cannot be written any more.",
+                        ));
+                    }
+                }
+                Ok(Do::Stop | Do::Run(_)) => {
+                    return Some(End::new(Reason::Asked, "It was stopped, as you asked."));
+                }
+                // Nobody is there any more to stop it or to answer it.
+                Err(TryRecvError::Disconnected) => {
+                    return Some(End::new(
+                        Reason::Asked,
+                        "It was stopped, because the app ended.",
+                    ));
+                }
+                Err(TryRecvError::Empty) => return None,
             }
         }
     }
