@@ -5,6 +5,9 @@
 ; The parts that differ from run to run come as parameters; the lines for them are added in `macos.rs`.
 (version 1)
 (deny default)
+; The first rule does not reach these; the attack tests showed it for `process-info*`. Without this line a run
+; reads the arguments and variables of the person's other programs. Firefox and WebKit name them too.
+(deny process-info* nvram* iokit-get-properties file-map-executable sysctl* darwin-notification-post)
 
 ; Its own processes. Each of them inherits these rules and cannot drop them.
 (allow process-fork)

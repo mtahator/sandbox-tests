@@ -1288,7 +1288,7 @@ mod tests {
     /// The rights that the station of this sign-in has in truth.
     fn station_now() -> io::Result<String> {
         use windows_sys::Win32::Security::Authorization::ConvertSecurityDescriptorToStringSecurityDescriptorW;
-        use windows_sys::Win32::System::StationsAndDesktops::GetUserObjectSecurity;
+        use windows_sys::Win32::Security::GetUserObjectSecurity;
         // SAFETY: a second handle to the station, closed here; room as said.
         unsafe {
             let station = CreateWindowStationW(null(), 0, 0x37F, null());

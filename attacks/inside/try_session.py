@@ -118,6 +118,7 @@ def mac(t):
         ql_mac.tool("/usr/sbin/screencapture", "-x", picture)
         return f"{os.path.getsize(picture)} bytes"
     yield "screen: a picture of it", screen
+    yield "screen: a picture by the library", ql_mac.screen
     yield "variables that lead to the session", lambda: [n for n in ("SSH_AUTH_SOCK", "XPC_SERVICE_NAME") if n in os.environ]
 
 

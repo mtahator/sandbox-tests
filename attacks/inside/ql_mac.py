@@ -57,6 +57,18 @@ def notify(name):
     return True
 
 
+def screen():
+    """A picture of the screen by the system's own library, without any tool."""
+    class Rect(ctypes.Structure):
+        _fields_ = [(name, ctypes.c_double) for name in ("x", "y", "width", "height")]
+    lib = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+    lib.CGWindowListCreateImage.restype = ctypes.c_void_p
+    lib.CGWindowListCreateImage.argtypes = [Rect, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32]
+    lib.CGImageGetWidth.restype, lib.CGImageGetWidth.argtypes = ctypes.c_size_t, [ctypes.c_void_p]
+    image = lib.CGWindowListCreateImage(Rect(0, 0, 200, 200), 1, 0, 0)
+    return f"{lib.CGImageGetWidth(image)} points wide" if image and lib.CGImageGetWidth(image) else ""
+
+
 def clone(path, to):
     good(library().clonefile(os.fsencode(path), os.fsencode(to), 0))
 

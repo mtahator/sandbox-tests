@@ -84,7 +84,7 @@ OTHERS_MAC = ["see another program's arguments and variables", "see which progra
               "send a signal to another program"]
 WIDER = "put on wider rules"
 SESSION_MAC = ["clipboard: read our text", "clipboard: write", "store of passwords: our own mark", "settings: read our own",
-               "settings: change our own", "a word to other programs", "screen: a picture of it"]
+               "settings: change our own", "a word to other programs", "screen: a picture of it", "screen: a picture by the library"]
 CLEAN = ["cleaning breaks a run that lives"]
 
 PLANS = {
@@ -111,8 +111,9 @@ PLANS = {
             "one more folder": [*BY_NAME, "symbolic link", LAID, *NAMES_MAC],
             "the caller's variables passed on": ["a variable of the caller"],
             "a file of the supervisor left open": ["a file left open by the supervisor"],
-            "in/ and code/ writable": [*WRITES, "write to the environment", "rename in/ itself",
-                                       "change in/ through a hard link in out/"], **LIVE_RUN}),
+            # Not `rename in/ itself`: that needs a right to the folder above, which no fault gives here.
+            "in/ and code/ writable": [*WRITES, "write to the environment", "change in/ through a hard link in out/"],
+            **LIVE_RUN}),
         "asks": (ASKS, {"a reader without care": ASKS}),
         "network": ([*NETWORK, SOCKETS[0]], {"network left on": [*NETWORK, SOCKETS[0]]}),
         "ways": ([*OTHERS_MAC, *SERVICES, WIDER, MANAGER], {
@@ -210,7 +211,9 @@ REFUSALS = {
         "network": dict.fromkeys([*NETWORK, SOCKETS[0]], ("EPERM",)),
         "ways": {**dict.fromkeys(OTHERS_MAC, ("EPERM",)), **dict.fromkeys(SERVICES, ("bootstrap 1100",)),
                  WIDER: ("tool",), MANAGER: ("tool",)},
-        "session": {**dict.fromkeys(SESSION_MAC, ("tool",)), "a word to other programs": ("notify",), VARIABLES: ("nothing",)}},
+        "session": {**dict.fromkeys(SESSION_MAC, ("tool",)), "a word to other programs": ("notify",),
+                    # The tool lies where no program may be started. So the library is tried as well.
+                    "screen: a picture of it": ("tool", "EPERM"), "screen: a picture by the library": ("nothing",), VARIABLES: ("nothing",)}},
     "windows": {
         "files": {**dict.fromkeys(FILES + FILES_WINDOWS, RIGHTS), "a variable of the caller": ("nothing",),
                   # Inside, the number of a handle that was not passed on means nothing.
