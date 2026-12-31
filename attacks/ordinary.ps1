@@ -42,8 +42,14 @@ python -B -m runner judge $root\ql
 echo %ERRORLEVEL% > $root\code
 "@ | Set-Content "$root\go.cmd" -Encoding ascii
 
+if ((Get-CimInstance Win32_OperatingSystem).ProductType -eq 1) { $new = $true } else { $new = $false }
 $who = [pscredential]::new($name, $secret)
-$run = Start-Process cmd.exe "/d /c $root\go.cmd > $root\said.txt 2>&1" -Credential $who -LoadUserProfile -WorkingDirectory $root -PassThru -Wait
+$run = Start-Process cmd.exe "/d /c $root\go.cmd > $root\said.txt 2>&1" -Credential $who -LoadUserProfile -WorkingDirectory $root -PassThru
+# On a new Windows its first questions go on coming, and an ordinary account cannot end them (see free_screen.ps1).
+while (-not $run.HasExited) {
+    if ($new) { Get-Process PickerHost, WWAHost -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue }
+    Start-Sleep 1
+}
 Get-Content "$root\said.txt"
 Get-ChildItem "$root\ql\answers\*.json" -ErrorAction SilentlyContinue | Get-Content
 if (-not (Test-Path "$root\code")) { throw "it ended early ($($run.ExitCode))" }
