@@ -735,6 +735,10 @@ fn pages(bytes: u64) -> u64 {
 
 /// Processors as Windows counts them: parts of ten thousand of the whole computer.
 fn share(cpus: f64) -> u32 {
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "numbers of processors are small"
+    )]
     let all = std::thread::available_parallelism().map_or(1.0, |n| n.get() as f64);
     #[allow(
         clippy::cast_possible_truncation,
@@ -1074,7 +1078,10 @@ fn text_of(sid: PSID) -> io::Result<String> {
     // SAFETY: an identity that lives; the text ends with zero and is freed here.
     unsafe {
         check(ConvertSidToStringSidW(sid, &raw mut text))?;
-        let length = (0..).take_while(|i| *text.add(*i) != 0).count();
+        let mut length = 0;
+        while *text.add(length) != 0 {
+            length += 1;
+        }
         let shown = String::from_utf16_lossy(std::slice::from_raw_parts(text, length));
         LocalFree(text.cast());
         Ok(shown)

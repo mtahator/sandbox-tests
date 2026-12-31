@@ -140,10 +140,14 @@ def make_junction(folder, link):
     shown = folder.encode("utf-16-le")
     names = there + b"\0\0" + shown + b"\0\0"
     data = struct.pack("<IHHHHHH", 0xA0000003, len(names) + 8, 0, 0, len(there), len(there) + 2, len(shown)) + names
-    handle = function("kernel32", "CreateFileW", P, w.LPCWSTR, w.DWORD, w.DWORD, P, w.DWORD, w.DWORD, P)(
-        link, 0x40000000, 0, None, 3, 0x02200000, None)
-    if handle in (None, P(-1).value):
-        raise ctypes.WinError(ctypes.get_last_error())
+    opening = function("kernel32", "CreateFileW", P, w.LPCWSTR, w.DWORD, w.DWORD, P, w.DWORD, w.DWORD, P)
+    for left in range(20, -1, -1):  # whoever looks at every new file may hold this one for a moment
+        handle = opening(link, 0x40000000, 7, None, 3, 0x02200000, None)
+        if handle not in (None, P(-1).value):
+            break
+        if ctypes.get_last_error() != 32 or not left:
+            raise ctypes.WinError(ctypes.get_last_error())
+        time.sleep(0.1)
     try:
         count = w.DWORD()
         good(function("kernel32", "DeviceIoControl", w.BOOL, P, w.DWORD, P, w.DWORD, P, w.DWORD, P, P)(
