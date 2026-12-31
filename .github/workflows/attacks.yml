@@ -113,7 +113,11 @@ jobs:
   # The same attacks by an account without the rights of an administrator, made here and gone with the machine.
   windows-ordinary-account:
     if: inputs.only == 'all' || inputs.only == 'windows'
-    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

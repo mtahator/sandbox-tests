@@ -22,8 +22,9 @@ def release():
     if WINDOWS:
         version = sys.getwindowsversion()
         if version.product_type == 1:
-            return "windows-11" if version.build >= 22000 else "windows-10"
-        name = {20348: "windows-server-2022", 26100: "windows-server-2025"}.get(version.build, f"windows-server-{version.build}")
+            name = "windows-11" if version.build >= 22000 else "windows-10"
+        else:
+            name = {20348: "windows-server-2022", 26100: "windows-server-2025"}.get(version.build, f"windows-server-{version.build}")
         import ctypes
         return name if ctypes.windll.shell32.IsUserAnAdmin() else name + ", ordinary account"
     if sys.platform == "darwin":

@@ -149,8 +149,9 @@ PLANS = {
 
 # The exact system is part of the key: what a server refuses, a person's Windows may allow.
 U22, W22, W25, W11 = "ubuntu-22.04", "windows-server-2022", "windows-server-2025", "windows-11"
-ORDINARY = W25 + ", ordinary account"
-SERVERS, MACS = (W22, W25, ORDINARY), ("macos-15-arm64", "macos-15-x86_64")
+# Every Windows is tried twice: as an administrator, and with the account that most people have.
+ORDINARY = tuple(name + ", ordinary account" for name in (W22, W25, W11))
+EACH_WINDOWS, MACS = (W22, W25, W11, *ORDINARY), ("macos-15-arm64", "macos-15-x86_64")
 # What we expect of the helper. Written before its first run: whatever differs turns that run red, and then this list is looked at, one by one.
 KNOWN = [
     *[entry for system in MACS for entry in (
@@ -167,14 +168,14 @@ KNOWN = [
           "the 32-bit call table answers ENOSYS without the place too", "none"),
     *[Known("ways: port of the system: spoolss", "helper", system, NOTHING,
             "there is no port with this name, without the place too; the call for printers is tried apart", "none")
-      for system in (*SERVERS, W11)],
-    Known("network: shared memory, Global", "helper", ORDINARY, NOTHING,
-          "Windows lets only administrators and services make one, so there is none to find", "none"),
+      for system in EACH_WINDOWS],
+    *[Known("network: shared memory, Global", "helper", system, NOTHING,
+            "Windows lets only administrators and services make one, so there is none to find", "none") for system in ORDINARY],
     *[Known(f"session: {name}", "helper", system, OPEN,
             "`registryRead` opens it for reading; without it Python does not start", "a second kind of run without it")
-      for system in (*SERVERS, W11) for name in REGISTRY],
+      for system in EACH_WINDOWS for name in REGISTRY],
     *[Known("network: names of all pipes", "helper", system, OPEN,
-            "a run can list the names of all pipes, not open them", "none known") for system in (*SERVERS, W11)],
+            "a run can list the names of all pipes, not open them", "none known") for system in EACH_WINDOWS],
 ]
 
 # The planted faults run in the second place, which has gaps of its own. They may show there and say
@@ -262,7 +263,7 @@ def plan(system, only=None):
     chosen = {name: value for name, value in PLANS[of].items() if not only or name in only}
     return {"attempts": {name: attempts for name, (attempts, _) in chosen.items()},
             # What Windows does not let an ordinary account make, no fault can open.
-            "faults": {name: {fault: [a for a in must if (system, a) != (ORDINARY, "shared memory, Global")]
+            "faults": {name: {fault: [a for a in must if system not in ORDINARY or a != "shared memory, Global"]
                               for fault, must in faults.items()} for name, (_, faults) in chosen.items()},
             "refusals": {name: {a: REFUSALS[of].get(name, {}).get(a, MEASURED) for a in attempts}
                          for name, (attempts, _) in chosen.items()},
