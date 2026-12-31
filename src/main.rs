@@ -5,9 +5,13 @@
 use std::io::{BufRead, Write};
 use std::process::ExitCode;
 use std::sync::mpsc;
+use std::time::Duration;
 
 use ql_place::words::{Do, End, Reason, Say};
 use ql_place::{run, system};
+
+/// So long an app that does not read may take for the last lines. The end stands in `log/end.json` too.
+const LAST: Duration = Duration::from_secs(30);
 
 fn line(what: &impl serde::Serialize) -> bool {
     let Ok(mut text) = serde_json::to_string(what) else {
@@ -58,10 +62,20 @@ fn hold() -> bool {
         }
     });
     if let Ok(Do::Run(asked)) = rx.recv() {
-        // A line that cannot be written means that the app is gone; its end of our input tells the same.
-        run::run(&asked, &rx, &mut |say| {
-            line(&say);
+        // An app that reads slowly must not hold up the clock and the stop, so the lines have a thread of their own.
+        // What waits is small: at most 1000 requests, and a line about the usage every two seconds.
+        let (say, lines) = mpsc::channel::<Say>();
+        let (done, over) = mpsc::channel::<()>();
+        std::thread::spawn(move || {
+            // A line that cannot be written means that the app is gone; its end of our input tells the same.
+            while lines.recv().is_ok_and(|say| line(&say)) {}
+            drop(done);
         });
+        run::run(&asked, &rx, &mut |what| {
+            let _ = say.send(what);
+        });
+        drop(say);
+        let _ = over.recv_timeout(LAST);
         true
     } else {
         line(&Say::Ended(End::new(

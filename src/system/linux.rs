@@ -39,8 +39,10 @@ pub fn name() -> String {
     };
     // Windows runs a Linux inside itself: another kernel, and the disks of Windows are there. It is a system of its own.
     let kernel = fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
-    let within = if kernel.to_lowercase().contains("microsoft") {
+    let within = if kernel.to_lowercase().contains("microsoft") || Path::new("/run/WSL").exists() {
         "wsl-"
+    } else if kernel.is_empty() {
+        "unknown-"
     } else {
         ""
     };

@@ -23,8 +23,8 @@ const MEASURE: Duration = Duration::from_millis(500);
 /// Between two looks at what is still free on the disk.
 const LOOK: Duration = Duration::from_millis(100);
 /// Without a word from the looks at the disk for so long, a run is ended: what it writes is not known, and perhaps
-/// it holds up the look itself.
-const SILENT: [Duration; 2] = [Duration::from_secs(60), Duration::from_secs(10)];
+/// it holds up the look itself. Counted in turns of [`STEP`], not by the clock: a computer that slept was silent too.
+const SILENT: [u32; 2] = [60 * 20, 10 * 20];
 /// So many looks at the disk one after the other must fail before a run is ended for it: files come and go.
 const BLIND: u32 = 3;
 /// Between two lines about the usage.
@@ -395,7 +395,8 @@ impl Watch<'_> {
             Ok(all) => all,
             Err(e) => return End::new(Reason::Launch, format!("The run cannot be watched: {e}")),
         };
-        let mut heard = [Instant::now(); 2];
+        let mut silent = [0_u32; 2];
+        let mut last = 0;
         loop {
             match program.wait(STEP) {
                 // Where the memory is only watched, a program can be over before the watch has seen it.
@@ -416,25 +417,30 @@ impl Watch<'_> {
                 Ok(None) => {}
                 Err(e) => return lost(e),
             }
-            match from.try_recv() {
-                Ok(Do::Answer { n, answer, file }) => {
-                    let Some(at) = self.open.iter().position(|open| *open == n) else {
-                        return End::new(
-                            Reason::Asked,
-                            format!("An answer went wrong: nobody waits for answer {n}"),
-                        );
-                    };
-                    self.open.swap_remove(at);
-                    let _ = answers.send(Answer { n, answer, file });
+            // All of them at once: a stop must not wait behind many answers.
+            loop {
+                match from.try_recv() {
+                    Ok(Do::Answer { n, answer, file }) => {
+                        let Some(at) = self.open.iter().position(|open| *open == n) else {
+                            return End::new(
+                                Reason::Asked,
+                                format!("An answer went wrong: nobody waits for answer {n}"),
+                            );
+                        };
+                        self.open.swap_remove(at);
+                        if answers.send(Answer { n, answer, file }).is_err() {
+                            return End::new(Reason::Asked, "Answers cannot be written any more.");
+                        }
+                    }
+                    Ok(Do::Stop | Do::Run(_)) => {
+                        return End::new(Reason::Asked, "It was stopped, as you asked.");
+                    }
+                    // Nobody is there any more to stop it or to answer it.
+                    Err(TryRecvError::Disconnected) => {
+                        return End::new(Reason::Asked, "It was stopped, because the app ended.");
+                    }
+                    Err(TryRecvError::Empty) => break,
                 }
-                Ok(Do::Stop | Do::Run(_)) => {
-                    return End::new(Reason::Asked, "It was stopped, as you asked.");
-                }
-                // Nobody is there any more to stop it or to answer it.
-                Err(TryRecvError::Disconnected) => {
-                    return End::new(Reason::Asked, "It was stopped, because the app ended.");
-                }
-                Err(TryRecvError::Empty) => {}
             }
             if let Ok(e) = wrong.try_recv() {
                 return End::new(Reason::Asked, format!("An answer went wrong: {e}"));
@@ -442,7 +448,15 @@ impl Watch<'_> {
             if self.began.elapsed() >= Duration::from_millis(self.run.limits.wall_ms) {
                 return over(LimitName::WallMs, "time");
             }
-            for (n, request) in asked.try_iter() {
+            loop {
+                let (n, request) = match asked.try_recv() {
+                    Ok(one) => one,
+                    Err(TryRecvError::Disconnected) if last < asks::MOST => {
+                        return End::new(Reason::Asked, "Requests cannot be read any more.");
+                    }
+                    Err(_) => break,
+                };
+                last = n;
                 match request {
                     Ok(request) => {
                         self.open.push(n);
@@ -460,18 +474,17 @@ impl Watch<'_> {
             }
             for found in measured.try_iter() {
                 self.found(&found);
-                heard[0] = Instant::now();
+                silent[0] = 0;
             }
             for full in filled.try_iter() {
                 self.full = full;
-                heard[1] = Instant::now();
+                silent[1] = 0;
             }
-            if heard
-                .iter()
-                .zip(SILENT)
-                .any(|(at, most)| at.elapsed() > most)
-            {
-                self.unseen = BLIND;
+            for (turns, most) in silent.iter_mut().zip(SILENT) {
+                *turns += 1;
+                if *turns > most {
+                    self.unseen = BLIND;
+                }
             }
             if let Some(end) = self.passed() {
                 return end;

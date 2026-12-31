@@ -46,7 +46,7 @@ impl Reader {
         }
     }
 
-    /// Looks again and again until nobody listens or all requests came.
+    /// Looks again and again until nobody listens or all requests came, of which the last is number [`MOST`].
     ///
     /// # Errors
     /// The system gives no thread.

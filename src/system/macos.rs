@@ -62,11 +62,29 @@ unsafe extern "C" {
 pub fn name() -> String {
     let version = told("/usr/bin/sw_vers", &["-productVersion"]);
     let main = version.split('.').next().filter(|v| !v.is_empty());
+    // A program for Intel can run on an Apple processor, through Rosetta. That is a system of its own.
+    let through = if translated() { "-rosetta" } else { "" };
     format!(
-        "macos-{}-{}",
+        "macos-{}-{}{through}",
         main.unwrap_or("unknown"),
         std::env::consts::ARCH
     )
+}
+
+/// Whether this program is translated for another processor. A Mac that does not know the question does not do it.
+fn translated() -> bool {
+    let (mut told, mut size): (c_int, _) = (0, size_of::<c_int>());
+    // SAFETY: the name ends with a zero, and `told` has the size that is given.
+    let asked = unsafe {
+        libc::sysctlbyname(
+            c"sysctl.proc_translated".as_ptr(),
+            (&raw mut told).cast(),
+            &raw mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    asked == 0 && told != 0
 }
 
 /// Memory of this computer.

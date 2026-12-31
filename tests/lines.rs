@@ -313,4 +313,62 @@ mod trial {
             (r#"{"ok":{}}"#, "bytes")
         );
     }
+
+    /// Many requests at once: 60 of 15 KB, more than a pipe holds.
+    fn many(run: &Path, wall_ms: u64) -> Helper {
+        fs::create_dir(run.join("in")).unwrap();
+        fs::write(
+            run.join("in/a.json"),
+            json!({ "q": "x".repeat(15_000) }).to_string(),
+        )
+        .unwrap();
+        let mut helper = Helper::new();
+        let program = shell(
+            r"(for /L %i in (1,1,60) do @copy in\a.json ask\%i.json >nul)& for /L %i in (0,0,1) do @rem",
+            "for i in {1..60}; do cat in/a.json > ask/$i.json; done; while :; do sleep 0.1; done",
+        );
+        helper.tell(&asked(run, "trial", program, wall_ms));
+        helper.hear("started");
+        helper
+    }
+
+    #[test]
+    fn an_app_that_does_not_read_holds_up_nothing() {
+        if !ready() {
+            return;
+        }
+        let run = tempfile::tempdir().unwrap();
+        let mut helper = many(run.path(), 3_000);
+        std::thread::sleep(Duration::from_secs(8));
+        for _ in 0..60 {
+            helper.hear("ask");
+        }
+        let end = helper.hear("ended");
+        assert_eq!(end["limit"], "wall_ms", "{end}");
+        let took = end["ended_ms"].as_i64().unwrap() - end["started_ms"].as_i64().unwrap();
+        assert!(took < 7_000, "{end}");
+    }
+
+    #[test]
+    fn a_stop_does_not_wait_behind_answers() {
+        if !ready() {
+            return;
+        }
+        let run = tempfile::tempdir().unwrap();
+        let mut helper = many(run.path(), 60_000);
+        for _ in 0..60 {
+            helper.hear("ask");
+        }
+        let begun = Instant::now();
+        for n in 1..=60 {
+            helper.tell(&json!({ "do": "answer", "n": n, "answer": { "ok": {} } }));
+        }
+        helper.tell(&json!({ "do": "stop" }));
+        assert_eq!(helper.hear("ended")["reason"], "asked");
+        assert!(
+            begun.elapsed() < Duration::from_millis(2_500),
+            "{:?}",
+            begun.elapsed()
+        );
+    }
 }
