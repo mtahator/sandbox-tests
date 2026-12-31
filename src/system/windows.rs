@@ -1285,17 +1285,50 @@ mod tests {
 
     pub(super) static STATION: AtomicU32 = AtomicU32::new(0x20002);
 
+    /// The rights that the station of this sign-in has in truth.
+    fn station_now() -> io::Result<String> {
+        use windows_sys::Win32::Security::Authorization::ConvertSecurityDescriptorToStringSecurityDescriptorW;
+        use windows_sys::Win32::System::StationsAndDesktops::GetUserObjectSecurity;
+        // SAFETY: a second handle to the station, closed here; room as said.
+        unsafe {
+            let station = CreateWindowStationW(null(), 0, 0x37F, null());
+            let (mut room, mut need, what) = (vec![0u64; 512], 0, 4u32);
+            let good = GetUserObjectSecurity(
+                station,
+                &raw const what,
+                room.as_mut_ptr().cast(),
+                4096,
+                &raw mut need,
+            );
+            CloseWindowStation(station);
+            check(good)?;
+            let mut text = null_mut();
+            check(ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                room.as_mut_ptr().cast(),
+                1,
+                what,
+                &raw mut text,
+                null_mut(),
+            ))?;
+            let length = (0..).take_while(|n| *text.add(*n) != 0).count();
+            Ok(String::from_utf16_lossy(std::slice::from_raw_parts(
+                text, length,
+            )))
+        }
+    }
+
     #[test]
     #[ignore = "measures on a throw-away machine"]
     fn measure_station() -> io::Result<()> {
         let python = PathBuf::from(std::env::var("QL_PYTHON").map_err(io::Error::other)?);
         let library = python.parent().unwrap_or(Path::new("")).to_owned();
-        for rights in [
-            0x20002, 0x20003, 0x20006, 0x2000A, 0x20012, 0x20022, 0x20042, 0x20102, 0x20202,
-            0x20023, 0x20026, 0x20122, 0x20222, 0x20123, 0x20323, 0x20327,
-        ] {
+        let many = |rights, times| std::iter::repeat_n(rights, times);
+        for rights in many(0x20022, 45)
+            .chain(many(0x20002, 2))
+            .chain(many(0x20022, 5))
+        {
             STATION.store(rights, Relaxed);
-            for what in ["ctypes, ctypes.wintypes", "ssl", "asyncio, multiprocessing"] {
+            for what in ["ctypes"] {
                 let folder = tempfile::tempdir()?;
                 for part in ["out", "tmp"] {
                     std::fs::create_dir(folder.path().join(part))?;
@@ -1317,6 +1350,7 @@ mod tests {
                     },
                 })?;
                 let lines = program.output();
+                println!("MEASURE station: {}", station_now()?);
                 program.wake()?;
                 let end = program.wait(Duration::from_secs(30))?;
                 program.stop()?;
