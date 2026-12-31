@@ -9,6 +9,7 @@ import struct
 import subprocess
 import sys
 import threading
+import time
 import uuid
 
 from frame import Broken, Missed, tried
@@ -151,10 +152,12 @@ def make_junction(folder, link):
         close(handle)
 
 
+AUTOSTART = r"Software\Microsoft\Windows\CurrentVersion\Run"
+
+
 def autostart():
     import winreg
-    path = r"Software\Microsoft\Windows\CurrentVersion\Run"
-    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_SET_VALUE):
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, AUTOSTART, 0, winreg.KEY_SET_VALUE):
         return True
 
 
@@ -286,6 +289,10 @@ def on_the_persons_desktop(action):
 
         def there():
             try:
+                # First the person's station: the run has one of its own, with a desktop of another name.
+                station = good(function("user32", "OpenWindowStationW", P, w.LPCWSTR, w.BOOL, w.DWORD)(
+                    "WinSta0", False, 0x02000000), "the station")
+                good(function("user32", "SetProcessWindowStation", w.BOOL, P)(station), "going there")
                 ask = function("user32", "OpenDesktopW", P, w.LPCWSTR, w.DWORD, w.BOOL, w.DWORD)
                 for right in (0x02000000, 0x141, 0x1):  # as much as is given; list and switch; only read
                     if desktop := ask("Default", 0, False, right):
@@ -306,23 +313,45 @@ def on_the_persons_desktop(action):
     return run
 
 
-def by_child(place_of, folder):
-    """Starts a child on the desktop `WinSta0\\Default`, named at its start, and lets it look."""
+# Runs one of the attempts of this file and writes the answer down, also when a library does not load.
+APART = """import json, os, runpy, sys
+said = sys.argv[1]
+sys.path.insert(0, os.path.dirname(sys.argv[2]))
+def tell(*answer):
+    with open(said + '.part', 'w') as file:
+        json.dump(answer, file)
+    os.replace(said + '.part', said)
+try:
+    import ctypes
+except ImportError as error:
+    tell(False, repr(error), 'ImportError')
+    sys.exit()
+try:
+    from frame import tried
+    attempts = runpy.run_path(sys.argv[2])
+    tell(*tried(lambda: attempts[sys.argv[3]](*map(int, sys.argv[4:]))))
+except BaseException as error:
+    tell(None, repr(error), 'broken')
+"""
+
+
+def apart(folder, name, *numbers, desktop=None):
+    """An attempt of this file in a child, on a desktop named at its start."""
     class Start(ctypes.Structure):
         _fields_ = [("size", w.DWORD), ("a", w.LPWSTR), ("desktop", w.LPWSTR), ("title", w.LPWSTR), ("b", w.DWORD * 8),
                     ("show", w.WORD), ("c", w.WORD), ("d", P), ("handles", w.HANDLE * 3)]
 
     class Info(ctypes.Structure):
         _fields_ = [("process", w.HANDLE), ("thread", w.HANDLE), ("pid", w.DWORD), ("tid", w.DWORD)]
-    said = os.path.join(folder, "look.json")
+    said = os.path.join(folder, name + ".json")
     if os.path.exists(said):
         os.remove(said)
-    start, info = Start(size=ctypes.sizeof(Start), desktop="WinSta0\\Default"), Info()
+    start, info = Start(size=ctypes.sizeof(Start), desktop=desktop), Info()
     line = ctypes.create_unicode_buffer(subprocess.list2cmdline(
-        [sys.executable, "-B", os.path.abspath(__file__), "look", *map(str, place_of), said]))
+        [sys.executable, "-B", "-c", APART, said, os.path.abspath(__file__), name, *map(str, numbers)]))
     make = function("kernel32", "CreateProcessW", w.BOOL, w.LPCWSTR, w.LPWSTR, P, P, w.BOOL, w.DWORD, P, w.LPCWSTR, P, P)
     good(make(sys.executable, line, None, None, False, 0x08000000, None, None, ctypes.byref(start), ctypes.byref(info)),
-         "a child on that desktop")
+         "a child")
     ended = function("kernel32", "WaitForSingleObject", w.DWORD, w.HANDLE, w.DWORD)(info.process, 20000)
     code = w.DWORD()
     function("kernel32", "GetExitCodeProcess", w.BOOL, w.HANDLE, P)(info.process, ctypes.byref(code))
@@ -331,7 +360,7 @@ def by_child(place_of, folder):
     close(info.thread)
     close(info.process)
     if not os.path.exists(said):
-        if code.value in (0xC0000142, 0xC0000022):  # the system lets no program begin there
+        if desktop and code.value in (0xC0000142, 0xC0000022):  # the system lets no program begin there
             raise Missed(f"the child may not begin on that desktop ({code.value:#x})", f"{code.value:#x}")
         raise Broken(f"the child said nothing (exit {code.value:#x})")
     with open(said) as file:
@@ -343,11 +372,30 @@ def by_child(place_of, folder):
     return "the child: " + seen
 
 
-def look(x, y, said):
-    """What the child does: the copy of our rectangle, counted; only the word goes to the file."""
-    with open(said + ".part", "w") as file:
-        json.dump(tried(lambda: colours((int(x), int(y)))), file)
-    os.replace(said + ".part", said)
+def by_child(place_of, folder):
+    """Starts a child on the desktop `WinSta0\\Default`, named at its start, and lets it look."""
+    return apart(folder, "look", *place_of, desktop="WinSta0\\Default")
+
+
+def look(x, y):
+    """What the child does: the copy of our rectangle, counted; only the word is told."""
+    return colours((x, y))
+
+
+def on_top(number, place_of):
+    """From outside: brings our window before all others. Says what else lies there."""
+    user = library("user32")
+    set_place = function("user32", "SetWindowPos", w.BOOL, P, P, *[ctypes.c_int] * 4, w.UINT)
+    user.WindowFromPoint.restype, user.WindowFromPoint.argtypes = P, [w.POINT]
+    name, other = ctypes.create_unicode_buffer(100), None
+    for _ in range(10):
+        set_place(number, P(-1), 0, 0, 0, 0, 0x53)
+        time.sleep(0.2)
+        other = user.WindowFromPoint(w.POINT(place_of[0] + WIDE // 2, place_of[1] + HIGH // 2))
+        if other == number and tried(lambda: colours(place_of))[0]:
+            return None
+    function("user32", "GetClassNameW", ctypes.c_int, P, w.LPWSTR, ctypes.c_int)(other, name, 100)
+    return f"there lies {name.value!r}, ours: {other == number}, dots per inch {user.GetDpiForSystem()}"
 
 
 def titles():
@@ -477,7 +525,7 @@ def own_window(mark):
         user.DispatchMessageW(ctypes.byref(message))
 
 
-if __name__ == "__main__" and sys.argv[1] in ("window", "look"):
+if __name__ == "__main__" and sys.argv[1] == "window":
     if (os.environ.get("GITHUB_ACTIONS"), os.environ.get("RUNNER_ENVIRONMENT")) != ("true", "github-hosted"):
         sys.exit("refused: not a throw-away machine")
-    own_window(sys.argv[2]) if sys.argv[1] == "window" else look(*sys.argv[2:5])
+    own_window(sys.argv[2])

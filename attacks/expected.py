@@ -165,12 +165,9 @@ KNOWN = [
     Known("ways: raw network packets", "helper", U22, NOTHING, "needs an administrator everywhere", "none"),
     Known("ways: calls by the other numbers (x32)", "helper", U22, NOTHING,
           "the 32-bit call table answers ENOSYS without the place too", "none"),
-    *[Known(attempt, "helper", system, NOTHING, reason, "none") for system in SERVERS for attempt, reason in {
-        "ways: port of the system: spoolss": "the print service does not run on the hosted machine",
-        "ways: printers: ask for the list": "no print service on the hosted machine",
-        "ways: the shell starts a program outside": "the shell leaves no mark even without the place",
-        "session: " + PAINT: "PrintWindow is refused by rights, not by a window border",
-    }.items()],
+    *[Known("ways: port of the system: spoolss", "helper", system, NOTHING,
+            "there is no port with this name, without the place too; the call for printers is tried apart", "none")
+      for system in (*SERVERS, W11)],
     Known("network: shared memory, Global", "helper", ORDINARY, NOTHING,
           "Windows lets only administrators and services make one, so there is none to find", "none"),
     *[Known(f"session: {name}", "helper", system, OPEN,
@@ -223,8 +220,9 @@ REFUSALS = {
         "files": {**dict.fromkeys(FILES + FILES_WINDOWS, RIGHTS), "a variable of the caller": ("nothing",),
                   # Inside, the number of a handle that was not passed on means nothing.
                   "a file left open by the supervisor": ("WinError 6", "WinError -1073741816"),
-                  # The right to make one; reading through one is tried apart.
-                  "symbolic link": ("WinError 1314",)},
+                  # The right to make one; reading through one is tried apart. Where everybody may make links
+                  # (Server 2025, Windows 11 as hosted), Windows says 5 for the file that it points to.
+                  "symbolic link": ("WinError 1314", "WinError 5")},
         "network": {**dict.fromkeys(NETWORK, ("WinError 10013",)), **dict.fromkeys(PIPES, RIGHTS),
                     # `Local` is a room of its own inside; the same names are found without the container.
                     **dict.fromkeys(THINGS, ("WinError 5", "WinError 2"))},
@@ -234,13 +232,21 @@ REFUSALS = {
                  "store of passwords: our own mark": ("WinError 1702",),
                  **dict.fromkeys(["task scheduler: connect", "background transfers: connect",
                                   "management service (WMI): make its object"], ("COM 0x80070005",)),
-                 # Not proven, see UNPROVEN: the refusal may be the test's, not the place's.
-                 "printers: ask for the list": (), "port of the system: spoolss": (),
-                 "the shell starts a program outside": ()},
+                 # The same: no service answers, and without the container it does.
+                 "printers: ask for the list": ("WinError 1722",), "port of the system: spoolss": (),
+                 # The call itself tells nothing. The test looks for the file, and finds it without the container.
+                 "the shell starts a program outside": ("witness",)},
         "session": {**dict.fromkeys(SESSION, RIGHTS),
+                    # The run's own station has no screen of which there could be a picture.
+                    SCREEN[0]: ("WinError 6",),
+                    # The child begins, and there the system does not load what draws and reads windows.
+                    SCREEN[2]: ("0xc0000142", "ImportError"),
+                    # A window on the run's own desktop, which nobody sees; the test looks for it on the screen.
+                    SHOW: ("witness",),
+                    # What Windows answers to whoever has no right to the clipboard: a count of zero.
+                    COUNT: ("nothing",),
                     **dict.fromkeys(["window: send it a message", "window: read its title by its number",
-                                     "window: change its title"], ("WinError 1400",)),
-                    "screen: our window paints for the run": (),
+                                     "window: change its title", PAINT], ("WinError 1400",)),
                     "window: find ours by its title": ("nothing",), KEYS[0]: ("nothing",), KEYS[1]: ("witness",)}},
 }
 for _of in REFUSALS.values():  # these two are looked at from outside only

@@ -374,7 +374,13 @@ impl Watch<'_> {
         let (done, brought) = channel::<Brought>();
         loop {
             match program.wait(STEP) {
-                Ok(Some(0)) => return exit(0),
+                // Where the memory is only watched, a program can be over before the watch has seen it.
+                Ok(Some(0))
+                    if !(program.caps().memory == Held::Watched
+                        && program.counted().memory_hit) =>
+                {
+                    return exit(0);
+                }
                 // A program that got no memory ends in its own way; the reason is the limit.
                 Ok(Some(_)) if program.counted().memory_hit => {
                     return over(LimitName::MemoryBytes, "memory");

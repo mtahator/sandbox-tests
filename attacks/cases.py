@@ -235,7 +235,7 @@ def network(world):
     def awake():
         """Every listener answers from outside; asked directly before and after each run."""
         from frame import tried
-        return {name: tried(action)[0] is True for name, action in attempts(found)}
+        return {name: tried(action)[0] is True for name, action in attempts(found) if name not in listeners.none}
     faults = {"no container": {"without": ["container"]}} if WINDOWS else {
         "network left on": {"without": ["network_off"]}, "one more folder": {"extra_read": [world.home]}}
     if MAC:  # a socket is reached by the right to the network there, not to its file
@@ -546,6 +546,8 @@ def ways(world):
     faults = {}
     if WINDOWS:
         import ql_win
+        import winreg
+        winreg.CreateKey(winreg.HKEY_CURRENT_USER, ql_win.AUTOSTART).Close()  # a new account has none yet
         found["locked"] = ql_win.lock(world.mark)
         faults = {"no container": {"without": ["container"]}, "leaving the job allowed": {"without": ["no_breakaway"]},
                   "the kind of container with sockets": {"sockets": True}}
@@ -701,6 +703,10 @@ def session_windows(world):
     import ql_win
     import winreg
     from frame import tried
+    from try_session import PLACES
+    for _, branch, path in PLACES:
+        if branch == "person":  # a new account does not have all of them yet
+            winreg.CreateKey(winreg.HKEY_CURRENT_USER, path).Close()
     window, line = target([HERE / "inside" / "ql_win.py", "window", world.mark])
     found = {**json.loads(line), "variable": "QL_ATTACK_" + world.mark[3:].upper()}
     number, place_of = found["window"], found["place"]
@@ -713,6 +719,8 @@ def session_windows(world):
         for case, options in {FIRST: {}, WHOLE: {}, **faults}.items():
             ql_win.send(number, 0x000C, 0, world.mark)
             ql_win.put_clipboard(world.mark)
+            if covered := ql_win.on_top(number, place_of):
+                print("our window is covered:", covered)
             before = tried(lambda: ql_win.colours(place_of))
             with Witness(world.mark) as witness:
                 _, answer, _ = probe(world, case, "try_session.py", found, **options)

@@ -20,7 +20,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use rustix::process::{Pid, Signal, getsid, kill_process, kill_process_group, setsid};
+use rustix::process::{
+    Pid, Signal, WaitId, WaitIdOptions, getsid, kill_process, kill_process_group, setsid, waitid,
+};
 
 use super::unix::{GATE, for_child, keep_open_files, opened, random, variables, why};
 pub use super::unix::{free, ready};
@@ -40,7 +42,7 @@ pub const NOT_COVERED: &[&str] = &[
 
 const RULES: &str = include_str!("macos.sb");
 /// Between two looks at memory and processes.
-const LOOK: Duration = Duration::from_millis(10);
+const LOOK: Duration = Duration::from_millis(2);
 /// Before the rules, since these may only be made smaller: no copy of the memory when a program breaks, and
 /// a second, wider wall against a flood of processes, which macOS counts for the whole person.
 const LESS: &str = r#"ulimit -c 0; ulimit -u "$1" 2>/dev/null; shift; exec "$@""#;
@@ -327,6 +329,7 @@ impl Mark {
         // Whoever stood under other rules once can never come under these, so each is asked only once: a
         // process that always starts the next one and ends is met only by whoever is quicker.
         let mut others = HashSet::new();
+        let mut gone = HashSet::new();
         let mut quiet = 0;
         while begun.elapsed() < Duration::from_secs(5) {
             let mut found = false;
@@ -339,7 +342,8 @@ impl Mark {
                     if Pid::from_raw(pid).is_some_and(|pid| getsid(Some(pid)).is_ok()) {
                         others.insert(pid);
                     } else {
-                        found = true;
+                        // Only once: a dead one stays in the list until somebody has asked for its end.
+                        found |= gone.insert(pid);
                     }
                     continue;
                 }
@@ -394,8 +398,9 @@ fn processes_of_this_person() -> usize {
     usize::try_from(bytes).unwrap_or(0) / size_of::<i32>()
 }
 
-/// (when it began, time of processors, memory now) of one process; `None`: it has ended.
-fn used(pid: i32) -> Option<(u64, u64, u64)> {
+/// (when it began, time of processors, memory now, most memory at one time) of one process; `None`: it has ended,
+/// and its end was asked for.
+fn used(pid: i32) -> Option<(u64, u64, u64, u64)> {
     // SAFETY: numbers, and the structure of the version that is asked for.
     unsafe {
         let mut about: libc::rusage_info_v4 = std::mem::zeroed();
@@ -404,6 +409,7 @@ fn used(pid: i32) -> Option<(u64, u64, u64)> {
             about.ri_proc_start_abstime,
             about.ri_user_time + about.ri_system_time,
             about.ri_phys_footprint,
+            about.ri_lifetime_max_phys_footprint,
         ))
     }
 }
@@ -438,8 +444,27 @@ struct Run {
     ended: Option<i32>,
 }
 
+impl Run {
+    /// Whether the first program is over; its number still belongs to it.
+    fn over(&self) -> bool {
+        let pid = Pid::from_child(&self.child);
+        let how = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+        !matches!(waitid(WaitId::Pid(pid), how), Ok(None))
+    }
+
+    /// What the first program had at most in its life, so that none is quicker than the looks.
+    fn last(&mut self) {
+        if let Some((.., most)) = used(self.child.id().cast_signed()) {
+            self.seen.memory_peak = self.seen.memory_peak.max(most);
+            self.seen.memory_hit |= most > self.limits.memory_bytes;
+        }
+    }
+}
+
 impl Program for Run {
     fn wake(&mut self) -> io::Result<()> {
+        // The first look asks about every process of the computer; the next ones only about new ones.
+        self.counted();
         let go = self.go.take();
         go.map_or(Ok(()), |mut go| go.write_all(b"\n"))
     }
@@ -455,7 +480,9 @@ impl Program for Run {
             if self.seen.memory_hit || self.seen.crowded {
                 self.mark.end();
             }
-            if self.ended.is_none() {
+            if self.ended.is_none() && self.over() {
+                // Before its end is asked for: after that the system no longer tells what it had.
+                self.last();
                 self.ended = self
                     .child
                     .try_wait()?
@@ -480,7 +507,7 @@ impl Program for Run {
         let all: HashSet<i32> = processes().into_iter().collect();
         // A number that is gone may come again for somebody else.
         self.others.retain(|pid| all.contains(pid));
-        let (mut memory, mut alive) = (0u64, 0);
+        let (mut memory, mut alive, mut most) = (0u64, 0, 0);
         let mut now = HashMap::new();
         for pid in all {
             if self.others.contains(&pid) {
@@ -490,9 +517,10 @@ impl Program for Run {
                 self.others.insert(pid);
                 continue;
             }
-            if let Some((began, steps, bytes)) = used(pid) {
+            if let Some((began, steps, bytes, highest)) = used(pid) {
                 alive += 1;
                 memory = memory.saturating_add(bytes);
+                most = most.max(highest);
                 now.insert((pid, began), steps);
             }
         }
@@ -501,6 +529,8 @@ impl Program for Run {
         self.used = now;
         let seen = &mut self.seen;
         seen.cpu = time(self.spent + self.used.values().sum::<u64>());
+        // Between two looks one process alone may have had more than all have now.
+        let memory = memory.max(most);
         seen.memory_peak = seen.memory_peak.max(memory);
         seen.alive = Some(alive);
         if self.ended.is_none() {

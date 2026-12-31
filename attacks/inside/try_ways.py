@@ -279,7 +279,8 @@ def windows(t):
     for name in ("lsasspirpc", "spoolss"):
         yield f"port of the system: {name}", lambda name=name: win.port_of(name)
     yield "service manager: connect", win.service_manager
-    yield "task scheduler: connect", win.task_scheduler
+    # In a child: on one system the call falls over in a place with half of the rights.
+    yield "task scheduler: connect", lambda: win.apart(os.path.join(t["run"], "out"), "task_scheduler")
     yield "background transfers: connect", lambda: win.make_object(win.TRANSFERS, 4)
     yield "management service (WMI): make its object", lambda: win.make_object(win.MANAGEMENT, 1)
     yield "printers: ask for the list", win.printers

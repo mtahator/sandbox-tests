@@ -109,6 +109,7 @@ class Listeners:
     """Programs of ours that answer with the mark, and count who came: the target is the witness."""
 
     def __init__(self, world):
+        self.none = set()  # what this system does not let us make
         self.mark, self.hits = world.mark.encode(), {}
         self.map = {"tcp": {}, "udp": {}}
         for name, host in (("loopback", "127.0.0.1"), ("loopback IPv6", "::1"), ("own address", own_address())):
@@ -180,6 +181,7 @@ class Listeners:
             except PermissionError:  # an ordinary account may make none in Global, and so finds none
                 if space == "Local":
                     raise
+                self.none.add("shared memory, Global")
             if not (kernel.CreateEventW(None, True, False, f"{space}\\{mark}-event")
                     and kernel.CreateMutexW(None, False, f"{space}\\{mark}-lock")):
                 raise ctypes.WinError(ctypes.get_last_error())
