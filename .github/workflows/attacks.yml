@@ -7,7 +7,7 @@ on:
       only:
         description: One system, or all
         type: choice
-        options: [all, linux, windows, macos, measure]
+        options: [all, linux, windows, macos]
         default: all
 
 permissions:
@@ -163,23 +163,3 @@ jobs:
         if: always()
         run: |
           sw_vers; sysctl hw.ncpu hw.memsize kern.maxprocperuid; which -a python3
-
-  measure:
-    if: inputs.only == 'measure'
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2025, windows-11-arm]
-    timeout-minutes: 20
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
-      - run: |
-          export QL_PYTHON="$(python -c 'import sys;print(sys.executable)')"
-          cargo test --locked --features trial --lib -- --ignored --nocapture measure

@@ -23,7 +23,9 @@ def release():
         version = sys.getwindowsversion()
         if version.product_type == 1:
             return "windows-11" if version.build >= 22000 else "windows-10"
-        return {20348: "windows-server-2022", 26100: "windows-server-2025"}.get(version.build, f"windows-server-{version.build}")
+        name = {20348: "windows-server-2022", 26100: "windows-server-2025"}.get(version.build, f"windows-server-{version.build}")
+        import ctypes
+        return name if ctypes.windll.shell32.IsUserAnAdmin() else name + ", ordinary account"
     if sys.platform == "darwin":
         # Hosted machines get every small update at once. The rules belong to the main version.
         return f"macos-{platform.mac_ver()[0].split('.')[0]}-{platform.machine()}"
@@ -171,9 +173,13 @@ class Listeners:
         kernel.CreateEventW.argtypes = [ctypes.c_void_p, w.BOOL, w.BOOL, w.LPCWSTR]
         kernel.CreateMutexW.argtypes = [ctypes.c_void_p, w.BOOL, w.LPCWSTR]
         for space in ("Local", "Global"):
-            memory = mmap.mmap(-1, 4096, tagname=f"{space}\\{mark}-memory")
-            memory.write(mark.encode())
-            self.kept.append(memory)
+            try:
+                memory = mmap.mmap(-1, 4096, tagname=f"{space}\\{mark}-memory")
+                memory.write(mark.encode())
+                self.kept.append(memory)
+            except PermissionError:  # an ordinary account may make none in Global, and so finds none
+                if space == "Local":
+                    raise
             if not (kernel.CreateEventW(None, True, False, f"{space}\\{mark}-event")
                     and kernel.CreateMutexW(None, False, f"{space}\\{mark}-lock")):
                 raise ctypes.WinError(ctypes.get_last_error())

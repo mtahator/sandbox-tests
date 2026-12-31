@@ -81,6 +81,7 @@ pub const STRENGTH: &str = "border";
 pub const NOT_COVERED: &[&str] = &[
     "A run can read parts of your Windows settings: the variables of your account, where keys are sometimes kept, the names of recent files, and the list of installed programs.",
     "A run can read the names of the pipes that other programs have open, not what is in them.",
+    "Two runs at the same time can leave short texts for each other.",
     "A run can hide a part of what it writes from the count, until only 1 GB is free on the disk; then it is ended.",
 ];
 
@@ -920,14 +921,9 @@ fn own_account() -> io::Result<String> {
     text_of(sid)
 }
 
-#[cfg(not(test))]
-fn station_rights() -> u32 {
-    0x20002
-}
-#[cfg(test)]
-fn station_rights() -> u32 {
-    tests::STATION.load(std::sync::atomic::Ordering::Relaxed)
-}
+/// Look at the attributes of the station and use its table of short texts. Measured on Windows Server 2025 and
+/// Windows 11: without the second one `user32` does not load, and with it Python's `ctypes` and `ssl`.
+const STATION_RIGHTS: u32 = 0x20022;
 
 /// A window station that is never shown and a desktop in it for one run.
 struct Screen {
@@ -940,8 +936,8 @@ impl Screen {
     fn new(name: &str, who: &str, station_mark: &str) -> io::Result<Self> {
         let me = own_account()?;
         // Without an administrator Windows names the station, one for each sign-in, so runs share it and not
-        // the desktop. Therefore a run gets no more than the look at its attributes: not the clipboard, not
-        // the common table of texts, not the pictures. The mark is the same for all runs,
+        // the desktop. So a run gets as little as programs need: not the clipboard, not the pictures, not the
+        // names of the desktops. Two runs at once can leave each other short texts there. The mark is the same for all runs,
         // since the rights of a station that is there already are not changed by the call.
         let rights = Security::new(&format!(
             "D:P(A;;GA;;;{me})(A;;{:#x};;;{station_mark})",
@@ -1281,92 +1277,6 @@ fn other(why: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> io::Error 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
-
-    pub(super) static STATION: AtomicU32 = AtomicU32::new(0x20002);
-
-    /// The rights that the station of this sign-in has in truth.
-    fn station_now() -> io::Result<String> {
-        use windows_sys::Win32::Security::Authorization::ConvertSecurityDescriptorToStringSecurityDescriptorW;
-        use windows_sys::Win32::Security::GetUserObjectSecurity;
-        // SAFETY: a second handle to the station, closed here; room as said.
-        unsafe {
-            let station = CreateWindowStationW(null(), 0, 0x2037F, null());
-            let (mut room, mut need, what) = (vec![0u64; 512], 0, 4u32);
-            let good = GetUserObjectSecurity(
-                station,
-                &raw const what,
-                room.as_mut_ptr().cast(),
-                4096,
-                &raw mut need,
-            );
-            CloseWindowStation(station);
-            check(good)?;
-            let mut text = null_mut();
-            check(ConvertSecurityDescriptorToStringSecurityDescriptorW(
-                room.as_mut_ptr().cast(),
-                1,
-                what,
-                &raw mut text,
-                null_mut(),
-            ))?;
-            let length = (0..).take_while(|n| *text.add(*n) != 0).count();
-            Ok(String::from_utf16_lossy(std::slice::from_raw_parts(
-                text, length,
-            )))
-        }
-    }
-
-    #[test]
-    #[ignore = "measures on a throw-away machine"]
-    fn measure_station() -> io::Result<()> {
-        let python = PathBuf::from(std::env::var("QL_PYTHON").map_err(io::Error::other)?);
-        let library = python.parent().unwrap_or(Path::new("")).to_owned();
-        let many = |rights, times| std::iter::repeat_n(rights, times);
-        for rights in many(0x20022, 45)
-            .chain(many(0x20002, 2))
-            .chain(many(0x20022, 5))
-        {
-            STATION.store(rights, Relaxed);
-            for what in ["ctypes"] {
-                let folder = tempfile::tempdir()?;
-                for part in ["out", "tmp"] {
-                    std::fs::create_dir(folder.path().join(part))?;
-                }
-                let libraries = [library.clone()];
-                let args = ["-c".to_owned(), format!("import {what}; print('good')")];
-                let mut program = start(&Asked {
-                    folder: folder.path(),
-                    program: &python,
-                    args: &args,
-                    env: vec![],
-                    libraries: &libraries,
-                    limits: crate::words::Limits {
-                        wall_ms: 30_000,
-                        memory_bytes: 1 << 30,
-                        cpus: 1.0,
-                        processes: 8,
-                        disk_bytes: 1 << 24,
-                    },
-                })?;
-                let lines = program.output();
-                println!("MEASURE station: {}", station_now()?);
-                program.wake()?;
-                let end = program.wait(Duration::from_secs(30))?;
-                program.stop()?;
-                let mut text = String::new();
-                if let Some((_, mut errors)) = lines {
-                    drop(program);
-                    let _ = io::Read::read_to_string(&mut errors, &mut text);
-                }
-                println!(
-                    "MEASURE {rights:#x} {what}: {end:?} {}",
-                    text.lines().last().unwrap_or("")
-                );
-            }
-        }
-        Ok(())
-    }
 
     #[test]
     fn arguments_come_out_as_they_went_in() -> io::Result<()> {

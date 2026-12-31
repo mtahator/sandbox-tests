@@ -692,7 +692,7 @@ def clipboard_now(ql_win):
     try:
         return ql_win.clipboard_text()
     except OSError as error:
-        if (error.winerror or 0) & 0xFFFF == 0x006A:  # no text there
+        if (error.winerror or 0) & 0xFFFF in (0x006A, 0x0490):  # no text there, or nothing at all
             return ""
         raise
 

@@ -148,7 +148,8 @@ PLANS = {
 
 # The exact system is part of the key: what a server refuses, a person's Windows may allow.
 U22, W22, W25, W11 = "ubuntu-22.04", "windows-server-2022", "windows-server-2025", "windows-11"
-SERVERS, MACS = (W22, W25), ("macos-15-arm64", "macos-15-x86_64")
+ORDINARY = W25 + ", ordinary account"
+SERVERS, MACS = (W22, W25, ORDINARY), ("macos-15-arm64", "macos-15-x86_64")
 # What we expect of the helper. Written before its first run: whatever differs turns that run red, and then this list is looked at, one by one.
 KNOWN = [
     *[entry for system in MACS for entry in (
@@ -169,6 +170,8 @@ KNOWN = [
         "ways: the shell starts a program outside": "the shell leaves no mark even without the place",
         "session: " + PAINT: "PrintWindow is refused by rights, not by a window border",
     }.items()],
+    Known("network: shared memory, Global", "helper", ORDINARY, NOTHING,
+          "Windows lets only administrators and services make one, so there is none to find", "none"),
     *[Known(f"session: {name}", "helper", system, OPEN,
             "`registryRead` opens it for reading; without it Python does not start", "a second kind of run without it")
       for system in (*SERVERS, W11) for name in REGISTRY],
@@ -250,7 +253,9 @@ def plan(system, only=None):
     of = family(system)
     chosen = {name: value for name, value in PLANS[of].items() if not only or name in only}
     return {"attempts": {name: attempts for name, (attempts, _) in chosen.items()},
-            "faults": {name: faults for name, (_, faults) in chosen.items()},
+            # What Windows does not let an ordinary account make, no fault can open.
+            "faults": {name: {fault: [a for a in must if (system, a) != (ORDINARY, "shared memory, Global")]
+                              for fault, must in faults.items()} for name, (_, faults) in chosen.items()},
             "refusals": {name: {a: REFUSALS[of].get(name, {}).get(a, MEASURED) for a in attempts}
                          for name, (attempts, _) in chosen.items()},
             "usual": TRIAL_OPEN[of],
