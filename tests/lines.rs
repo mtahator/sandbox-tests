@@ -280,16 +280,13 @@ mod trial {
         let run = tempfile::tempdir().unwrap();
         let mut helper = Helper::new();
         let program = shell(
-            r#"echo {"request":"show"}> ask\1.json& for /L %i in (0,0,1) do @if exist answer\1.json (type answer\1.json> out\got.json& type answer\1.data> out\got.data& exit 0)"#,
-            r#"echo '{"request":"show"}' > ask/1.json; until [ -e answer/1.json ]; do sleep 0.05; done; cat answer/1.json > out/got.json; cat answer/1.data > out/got.data"#,
+            r#"echo {}> ask\1.json& for /L %i in (0,0,1) do @if exist answer\1.json (type answer\1.json> out\got.json& type answer\1.data> out\got.data& exit 0)"#,
+            r#"echo '{}' > ask/1.json; until [ -e answer/1.json ]; do sleep 0.05; done; cat answer/1.json > out/got.json; cat answer/1.data > out/got.data"#,
         );
         helper.tell(&asked(run.path(), "trial", program, 20_000));
         helper.hear("started");
         let ask = helper.hear("ask");
-        assert_eq!(
-            (&ask["n"], &ask["request"]),
-            (&json!(1), &json!({ "request": "show" }))
-        );
+        assert_eq!((&ask["n"], &ask["request"]), (&json!(1), &json!({})));
         let fetched = tempfile::NamedTempFile::new().unwrap();
         fs::write(fetched.path(), "bytes").unwrap();
         helper.tell(

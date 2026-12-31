@@ -24,6 +24,13 @@ set GITHUB_ACTIONS=true
 set RUNNER_ENVIRONMENT=github-hosted
 set GITHUB_SHA=$env:GITHUB_SHA
 set QL_PLACE=$root\ql-place.exe
+rem These still name the folders of the one who started it.
+set USERPROFILE=%SystemDrive%\Users\$name
+set APPDATA=%USERPROFILE%\AppData\Roaming
+set LOCALAPPDATA=%USERPROFILE%\AppData\Local
+set TEMP=%LOCALAPPDATA%\Temp
+set TMP=%TEMP%
+if not exist "%TEMP%" mkdir "%TEMP%"
 set PATH=$(Split-Path $python);%PATH%
 cd /d $root\attacks
 whoami /groups

@@ -157,7 +157,7 @@ pub fn memory() -> u64 {
 /// What could not be had, for a person.
 pub fn ready() -> io::Result<Caps> {
     let folder = std::env::temp_dir().join(format!("ql-place-check-{}", random()));
-    std::fs::create_dir(&folder)?;
+    std::fs::create_dir(&folder).map_err(at("a folder to try in"))?;
     let tried = (|| {
         for part in ["out", "tmp"] {
             std::fs::create_dir(folder.join(part))?;

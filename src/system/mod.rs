@@ -17,6 +17,9 @@ mod here;
 #[path = "other.rs"]
 mod here;
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod unix;
+
 pub use here::{NOT_COVERED, STRENGTH, clean, free, hidden, memory, name, ready, start};
 
 /// The parts of a run's folder that its program sees, where they are there, and whether it may write.

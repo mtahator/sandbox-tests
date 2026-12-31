@@ -143,6 +143,7 @@ fn version(of: &str) -> (u32, u32) {
 /// # Errors
 /// Something of the place could not be had. Then nothing runs.
 pub fn start(asked: &Asked) -> io::Result<Box<dyn Program>> {
+    super::unix::keep_open_files();
     let rules = filter()?;
     let bwrap = bubblewrap()?;
     let control = asked.folder.join("control");
@@ -153,7 +154,7 @@ pub fn start(asked: &Asked) -> io::Result<Box<dyn Program>> {
 
     let (said, says) = io::pipe()?;
     let (waits, go) = io::pipe()?;
-    // These two go to the child; every other line of ours stays closed to it.
+    // These two go to the child, and no other line of ours.
     let (says, waits) = (for_child(says)?, for_child(waits)?);
     let (stdout, out) = io::pipe()?;
     let (stderr, err) = io::pipe()?;
