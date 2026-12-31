@@ -577,7 +577,7 @@ mod tests {
         let own = std::process::id().cast_signed();
         assert!(processes().contains(&own));
         assert!(!mark.on(own));
-        assert!(used(own).is_some_and(|(_, _, memory)| memory > 0));
+        assert!(used(own).is_some_and(|(_, _, memory, most)| memory > 0 && most >= memory));
         assert!(mark.end(), "nobody carries it");
         Ok(())
     }

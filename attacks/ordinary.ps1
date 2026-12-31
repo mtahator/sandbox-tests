@@ -22,6 +22,8 @@ $python = (Get-Command python).Source
 @echo off
 set GITHUB_ACTIONS=true
 set RUNNER_ENVIRONMENT=github-hosted
+rem The summary of the job belongs to the one who started it.
+set GITHUB_STEP_SUMMARY=
 set GITHUB_SHA=$env:GITHUB_SHA
 set QL_PLACE=$root\ql-place.exe
 rem These still name the folders of the one who started it.

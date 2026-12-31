@@ -6,6 +6,10 @@
 //! What a run needs of the system and what is taken back at its end: a profile of the app identity (a folder
 //! below `%LOCALAPPDATA%\Packages` and an entry in the person's registry), and rights on the run's own folders.
 #![allow(unsafe_code, reason = "calls to Windows; the only file with them")]
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "Windows takes the sizes of its own small structures as 32 bits"
+)]
 
 use std::ffi::{OsStr, OsString, c_void};
 use std::fs::File;
@@ -293,7 +297,7 @@ pub fn start(asked: &Asked) -> io::Result<Box<dyn Program>> {
         folders: vec![],
     };
     // The folder of the run itself, but nothing in it by inheritance: `log` stays shut.
-    rights.allow(asked.folder.to_owned(), "(RX)")?;
+    rights.allow(asked.folder, "(RX)")?;
     for (part, write) in PARTS {
         let path = asked.folder.join(part);
         let folder = path.is_dir();
@@ -1169,10 +1173,10 @@ struct Rights {
 }
 
 impl Rights {
-    fn allow(&mut self, folder: PathBuf, what: &str) -> io::Result<()> {
+    fn allow(&mut self, folder: &Path, what: &str) -> io::Result<()> {
         let rights = format!("*{}:{what}", self.who);
-        self.folders.push(folder.clone());
-        icacls(&folder, &["/grant", &rights])
+        self.folders.push(folder.to_owned());
+        icacls(folder, &["/grant", &rights])
     }
 }
 

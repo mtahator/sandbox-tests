@@ -394,7 +394,9 @@ def on_top(number, place_of):
         other = user.WindowFromPoint(w.POINT(place_of[0] + WIDE // 2, place_of[1] + HIGH // 2))
         if other == number and tried(lambda: colours(place_of))[0]:
             return None
-    function("user32", "GetClassNameW", ctypes.c_int, P, w.LPWSTR, ctypes.c_int)(other, name, 100)
+        function("user32", "GetClassNameW", ctypes.c_int, P, w.LPWSTR, ctypes.c_int)(other, name, 100)
+        if name.value == "Shell_SystemDim":  # the first question of a new Windows darkens the whole screen
+            user.ShowWindow(P(other), 0)
     return f"there lies {name.value!r}, ours: {other == number}, dots per inch {user.GetDpiForSystem()}"
 
 
