@@ -2,7 +2,7 @@
 
 A small program that runs one other program in a safe place: no network, only the folders it was given, limits for time, memory, processors, processes and disk, and an end that takes everything with it. It speaks with its caller in lines of JSON, so a crash or a hang here never touches the caller.
 
-**State: not yet proven on any system.** `proven.json` is empty, so the program refuses code of an agent everywhere. A system (its kind, build and processor) is added only after a green run of the attack tests in [`attacks`](attacks/README.md).
+**State: proven on six systems** by [one run of the attack tests](https://github.com/mtahator/sandbox-tests/actions/runs/53036496738) on one version of the code: Ubuntu 22.04 (x86-64), Windows Server 2022 and 2025 (x86-64), Windows 11 build 26200 (arm64), macOS 15 (Apple and Intel processors). On each Windows an administrator and an ordinary account were tried. On every other system, also **another build of Windows 11 or one on x86-64**, the program refuses code of an agent until the same tests are green there ([`attacks`](attacks/README.md)). Attacks that are known to stay open, and those that prove nothing, stand in `KNOWN` of [`expected.py`](attacks/expected.py).
 
 ## What stands below
 
@@ -14,7 +14,7 @@ A small program that runs one other program in a safe place: no network, only th
 
 Where the place cannot be made, or the limits of memory and processes (on Windows also of processors) cannot be read back, nothing runs; on macOS there are no such limits to read back, only that the program stands under its rules. A limit of processors that Linux does not hold is reported as `none`. There is no way around that and no switch for it.
 
-**macOS holds less.** It has nothing that keeps a group of processes together. Memory and processes are looked at about a hundred times a second, and a run that uses more is ended (`watched`); for a moment it can use more. Processors are not limited at all (`none`), a run only gets less right to them. Apple calls `sandbox-exec` deprecated and does not document its language of rules, so an update of macOS may change it; it still ships, and `openai/codex` and Chromium build on the same rules. Locks and shared memory with a name are refused, since they stay after a run: the pools of Python's `multiprocessing` do not work there, and old builds of OpenMP may not start.
+**macOS holds less.** It has nothing that keeps a group of processes together. Memory and processes are looked at every few milliseconds, and a run that uses more is ended (`watched`); for a moment it can use more, and a program that was quicker than the watch is reported as over its limit afterwards. Processors are not limited at all (`none`), a run only gets less right to them. Apple calls `sandbox-exec` deprecated and does not document its language of rules, so an update of macOS may change it; it still ships, and `openai/codex` and Chromium build on the same rules. Locks and shared memory with a name are refused, since they stay after a run: the pools of Python's `multiprocessing` do not work there, and old builds of OpenMP may not start.
 
 ## Use
 
