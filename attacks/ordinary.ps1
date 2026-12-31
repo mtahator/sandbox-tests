@@ -45,11 +45,27 @@ echo %ERRORLEVEL% > $root\code
 if ((Get-CimInstance Win32_OperatingSystem).ProductType -eq 1) { $new = $true } else { $new = $false }
 $who = [pscredential]::new($name, $secret)
 $run = Start-Process cmd.exe "/d /c $root\go.cmd > $root\said.txt 2>&1" -Credential $who -LoadUserProfile -WorkingDirectory $root -PassThru
+# Keys go to the window in front, and one of an administrator takes none from an ordinary account: the test would
+# prove nothing. So here every window in front that is not of the test is put aside, and its name is told.
+Add-Type -Namespace Ql -Name Front -MemberDefinition @'
+[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+[DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr window, int how);
+'@
+$front = @{}
 # On a new Windows its first questions go on coming, and an ordinary account cannot end them (see free_screen.ps1).
 while (-not $run.HasExited) {
     if ($new) { Get-Process PickerHost, WWAHost -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue }
-    Start-Sleep 1
+    if ($new) {
+        $window, $id = [Ql.Front]::GetForegroundWindow(), [uint32]0
+        [void][Ql.Front]::GetWindowThreadProcessId($window, [ref]$id)
+        $its = if ($id) { (Get-Process -Id $id -ErrorAction SilentlyContinue).Name } else { 'none' }
+        $front["$its"]++
+        if ($id -and $its -notin 'python', 'ql-place') { [void][Ql.Front]::ShowWindowAsync($window, 6) }
+    }
+    Start-Sleep -Milliseconds 500
 }
+'In front, and how often: ' + (($front.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value)" }) -join ', ')
 Get-Content "$root\said.txt"
 Get-ChildItem "$root\ql\answers\*.json" -ErrorAction SilentlyContinue | Get-Content
 if (-not (Test-Path "$root\code")) { throw "it ended early ($($run.ExitCode))" }

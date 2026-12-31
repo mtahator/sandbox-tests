@@ -213,7 +213,14 @@ def asks(world):
         # The program puts a link where the folder of its requests was.
         folder = world.new_run(f"swap-{case[:4]}")
         with begin(world, case, folder, "small.py", "sleep", 6) as run:
-            (folder / ask).rmdir()
+            for left in range(20, -1, -1):  # the helper looks into it again and again, and Windows says no meanwhile
+                try:
+                    (folder / ask).rmdir()
+                    break
+                except PermissionError:
+                    if not left:
+                        raise
+                    time.sleep(0.03)
             if WINDOWS:
                 import ql_win
                 ql_win.make_junction(str(secret.parent), str(folder / ask))
