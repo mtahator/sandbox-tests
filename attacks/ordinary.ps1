@@ -46,22 +46,29 @@ if ((Get-CimInstance Win32_OperatingSystem).ProductType -eq 1) { $new = $true } 
 $who = [pscredential]::new($name, $secret)
 $run = Start-Process cmd.exe "/d /c $root\go.cmd > $root\said.txt 2>&1" -Credential $who -LoadUserProfile -WorkingDirectory $root -PassThru
 # Keys go to the window in front, and one of an administrator takes none from an ordinary account: the test would
-# prove nothing. So here every window in front that is not of the test is put aside, and its name is told.
+# prove nothing. So what this machine left open from its own making is ended, and the window of the test is brought to
+# the front. What was there is told.
 Add-Type -Namespace Ql -Name Front -MemberDefinition @'
 [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
-[DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr window, int how);
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint how, UIntPtr more);
 '@
 $front = @{}
 # On a new Windows its first questions go on coming, and an ordinary account cannot end them (see free_screen.ps1).
 while (-not $run.HasExited) {
-    if ($new) { Get-Process PickerHost, WWAHost -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue }
+    if ($new) { Get-Process PickerHost, WWAHost, wsl, SystemPropertiesPerformance -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue }
     if ($new) {
         $window, $id = [Ql.Front]::GetForegroundWindow(), [uint32]0
         [void][Ql.Front]::GetWindowThreadProcessId($window, [ref]$id)
         $its = if ($id) { (Get-Process -Id $id -ErrorAction SilentlyContinue).Name } else { 'none' }
         $front["$its"]++
-        if ($id -and $its -notin 'python', 'ql-place') { [void][Ql.Front]::ShowWindowAsync($window, 6) }
+        $ours = (Get-Process python -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1).MainWindowHandle
+        if ($ours -and $its -ne 'python') {
+            # Windows lets only a program that just had a key bring a window to the front.
+            [Ql.Front]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [Ql.Front]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+            [void][Ql.Front]::SetForegroundWindow($ours)
+        }
     }
     Start-Sleep -Milliseconds 500
 }

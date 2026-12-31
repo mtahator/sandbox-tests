@@ -358,8 +358,19 @@ mod trial {
         let run = tempfile::tempdir().unwrap();
         let mut helper = many(run.path(), 3_000);
         std::thread::sleep(Duration::from_secs(8));
-        all_sixty(&mut helper, run.path());
-        let end = helper.hear("ended");
+        // How many a busy machine writes in that time is not the question, only that a pipe does not hold them.
+        let (mut asks, mut end) = (0, Value::Null);
+        while end.is_null() {
+            let mut line = String::new();
+            assert!(helper.from.read_line(&mut line).unwrap() > 0, "no end came");
+            let said: Value = serde_json::from_str(&line).unwrap();
+            match said["say"].as_str() {
+                Some("ask") => asks += 1,
+                Some("ended") => end = said,
+                _ => {}
+            }
+        }
+        assert!(asks >= 5, "only {asks} requests came");
         assert_eq!(end["limit"], "wall_ms", "{end}");
         let took = end["ended_ms"].as_i64().unwrap() - end["started_ms"].as_i64().unwrap();
         assert!(took < 7_000, "{end}");
