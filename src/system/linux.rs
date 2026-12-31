@@ -167,6 +167,7 @@ pub fn start(asked: &Asked) -> io::Result<Box<dyn Program>> {
         group: None,
         output: Some((stdout, stderr)),
         seen: Counted::default(),
+        before: None,
         go: Some(go),
         limits: *limits,
         ended: None,
@@ -175,6 +176,7 @@ pub fn start(asked: &Asked) -> io::Result<Box<dyn Program>> {
         let _ = run.stop();
         return Err(why(run.output.take().map(|(_, errors)| errors)));
     }
+    run.before = run.above();
     // Inside, and waiting. If anything is not as asked, it is dropped here and never ran.
     let caps = run.caps();
     if [caps.memory, caps.processes] != [Held::Blocked; 2] {
@@ -260,6 +262,8 @@ struct Run {
     output: Option<(PipeReader, PipeReader)>,
     /// The counters vanish with the last process, so the last look is kept.
     seen: Counted,
+    /// How many programs got no memory before this run, in the group above ours. That one stays.
+    before: Option<u64>,
     /// The other end of the gate.
     go: Option<PipeWriter>,
     limits: Limits,
@@ -276,6 +280,21 @@ impl Run {
         let path = text.trim().strip_prefix("0::/")?;
         path.ends_with(&self.scope)
             .then(|| Path::new("/sys/fs/cgroup").join(path))
+    }
+
+    /// Programs that got no memory, in the group above ours with all groups in it.
+    fn above(&self) -> Option<u64> {
+        let text = fs::read_to_string(self.group()?.parent()?.join("memory.events")).ok()?;
+        let count = text.lines().find_map(|line| line.strip_prefix("oom_kill "));
+        count?.trim().parse().ok()
+    }
+
+    /// Whether the end came from the limit of memory, when our own counters were gone before the last look.
+    /// Another run that got no memory in the same moment would be counted too: this only names the reason of
+    /// a program that failed anyway.
+    fn killed_unseen(&self) -> bool {
+        self.number("memory.events", Some("oom_kill")).is_none()
+            && matches!((self.before, self.above()), (Some(before), Some(now)) if now > before)
     }
 
     fn told(&self, file: &str) -> Option<String> {
@@ -313,6 +332,9 @@ impl Program for Run {
                     .child
                     .try_wait()?
                     .map(|s| s.code().unwrap_or_else(|| 128 + s.signal().unwrap_or(0)));
+                if self.ended.is_some_and(|code| code != 0) {
+                    self.seen.memory_hit |= self.killed_unseen();
+                }
             }
             if self.ended.is_some() || begun.elapsed() >= up_to {
                 return Ok(self.ended);

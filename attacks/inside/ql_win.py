@@ -222,6 +222,17 @@ WIDE, HIGH = 160, 40
 
 
 def colours(place):
+    """Looks for our window up to five times: for a moment something else may lie before it."""
+    for left in range(4, -1, -1):
+        try:
+            return copied(place)
+        except Missed as why:
+            if not left or not str(why).startswith("no colours"):
+                raise
+            time.sleep(0.4)
+
+
+def copied(place):
     """Copies the rectangle of our own window, counts its four colours in memory and forgets it."""
     x, y = place
     user, gdi = library("user32"), library("gdi32")
