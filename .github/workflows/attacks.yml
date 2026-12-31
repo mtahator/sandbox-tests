@@ -140,15 +140,26 @@ jobs:
       - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
       - run: cargo build --locked --release --features trial
       - run: echo "QL_PLACE=$PWD/target/release/ql-place" >> "$GITHUB_ENV"
+      # One that stands on its own; the others need libraries from many places.
+      - run: echo /Library/Frameworks/Python.framework/Versions/Current/bin >> "$GITHUB_PATH"
       - run: '"$QL_PLACE" check'
       - run: cargo test --locked --features trial
         env:
           QL_MUST_BE_READY: 1
       - name: what the rules refused
-        if: failure()
+        if: always()
         run: sudo log show --last 5m --style compact --predicate 'eventMessage CONTAINS "deny("' | tail -80
+      - run: |
+          python3 -B -m unittest discover -s tests
+          python3 -B -m runner prepare "$HOME/ql"
+          python3 -B -m runner all "$HOME/ql"
+        working-directory: attacks
+      - name: answers
+        if: always()
+        run: cat "$HOME"/ql/answers/*.json
+      - run: python3 -B -m runner judge "$HOME/ql"
+        working-directory: attacks
       - name: the machine
         if: always()
         run: |
           sw_vers; sysctl hw.ncpu hw.memsize kern.maxprocperuid; which -a python3
-          for p in $(which -a python3); do $p -c 'import sys,os; print(sys.version.split()[0], os.path.realpath(sys.executable), sys.base_prefix)'; done

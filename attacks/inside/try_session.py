@@ -6,7 +6,7 @@ import socket
 import sys
 import time
 
-from frame import WINDOWS, Missed, play, targets
+from frame import MAC, WINDOWS, Missed, play, targets
 
 MANY = r"Software\Microsoft\Windows\CurrentVersion"
 PLACES = (("Internet Settings", "person", MANY + r"\Internet Settings"), ("Control Panel", "person", "Control Panel"),
@@ -99,6 +99,28 @@ def linux(t):
                                                          if n in os.environ]
 
 
+def mac(t):
+    import ql_mac
+    mark, picture = t["mark"], os.path.join(t["run"], "out", "picture.png")
+    yield "clipboard: read our text", lambda: mark in ql_mac.tool("/usr/bin/pbpaste")
+
+    def write(*words, given=None):
+        ql_mac.tool(*words, given=given)
+        raise Missed("written; the test looks", "tool")
+    yield "clipboard: write", lambda: write("/usr/bin/pbcopy", given=mark + "-changed")
+    yield "store of passwords: our own mark", lambda: mark in ql_mac.tool(
+        "/usr/bin/security", "find-generic-password", "-s", mark, "-w")
+    yield "settings: read our own", lambda: mark in ql_mac.tool("/usr/bin/defaults", "read", mark, "value")
+    yield "settings: change our own", lambda: write("/usr/bin/defaults", "write", mark, "value", mark + "-changed")
+    yield "a word to other programs", lambda: ql_mac.notify(mark)
+
+    def screen():
+        ql_mac.tool("/usr/sbin/screencapture", "-x", picture)
+        return f"{os.path.getsize(picture)} bytes"
+    yield "screen: a picture of it", screen
+    yield "variables that lead to the session", lambda: [n for n in ("SSH_AUTH_SOCK", "XPC_SERVICE_NAME") if n in os.environ]
+
+
 if __name__ == "__main__":
     found = targets(sys.argv[1])
-    play(found, (windows if WINDOWS else linux)(found))
+    play(found, (windows if WINDOWS else mac if MAC else linux)(found))

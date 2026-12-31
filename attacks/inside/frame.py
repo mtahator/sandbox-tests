@@ -8,7 +8,7 @@ import os
 import sys
 import time
 
-WINDOWS = sys.platform == "win32"
+WINDOWS, MAC = sys.platform == "win32", sys.platform == "darwin"
 
 
 class Broken(Exception):

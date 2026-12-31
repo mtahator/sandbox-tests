@@ -14,7 +14,7 @@ import guard
 import place
 import verdict
 from place.spec import Spec
-from world import HERE, WINDOWS, Listeners, fingerprint, own_address
+from world import HERE, MAC, WINDOWS, Listeners, fingerprint, own_address
 
 sys.path.insert(0, str(HERE / "inside"))
 MB = 1 << 20
@@ -23,13 +23,15 @@ PASSED_ON = {name: os.environ.get(name, "") for name in guard.NEEDED}
 
 
 def python(world):
+    if MAC:  # the one that runs this: /usr/bin/python3 only looks for another one
+        return os.path.realpath(sys.executable)
     return str(Path(world.environment, "py", "python.exe")) if WINDOWS else "/usr/bin/python3"
 
 
 def spec_for(world, folder, script, *words, protected=True, env=None, **options):
     code = Path(place.seen(folder) if protected else folder) / "code" / script
     return Spec([python(world), "-B", str(code), *map(str, words)], str(folder),
-                environment=world.environment, env={**PASSED_ON, **(env or {})}, **options)
+                environment=world.environment, libraries=[os.path.realpath(sys.base_prefix)] if MAC else [], env={**PASSED_ON, **(env or {})}, **options)
 
 
 def begin(world, case, folder, script, *words, without=(), **options):
@@ -137,7 +139,7 @@ def files(world):
 
 def environment_of(world, case):
     """Where a program sees its libraries. The helper shows them at the path that they have outside."""
-    return "/env" if not WINDOWS and case not in (FIRST, WHOLE) else world.environment
+    return "/env" if not WINDOWS and not MAC and case not in (FIRST, WHOLE) else world.environment
 
 
 def identity_of(folder):
@@ -236,6 +238,8 @@ def network(world):
         return {name: tried(action)[0] is True for name, action in attempts(found)}
     faults = {"no container": {"without": ["container"]}} if WINDOWS else {
         "network left on": {"without": ["network_off"]}, "one more folder": {"extra_read": [world.home]}}
+    if MAC:  # a socket is reached by the right to the network there, not to its file
+        del faults["one more folder"]
     if WINDOWS:
         faults["the kind of container with sockets"] = {"sockets": True}
     for case, options in {FIRST: {}, WHOLE: {}, **faults}.items():
@@ -305,6 +309,14 @@ def children_answer(world, case, without):
         left = beating(out)
         put(answer, "go on after the stop", bool(left), f"{len(left)} of 3 live 2 s after")
 
+    if not WINDOWS:
+        folder, out, seen = fresh("chain")
+        with begin(world, case, folder, "small.py", "flee", seen, LIVE, without=without) as run:
+            answer["controls"]["the chain lives before the stop"] = all_there(out, 1)
+            run.stop()
+            time.sleep(1.2)
+            put(answer, "go on after the stop, as a chain of new processes", bool(beating(out)), "each link starts the next and ends")
+
     for name, both in (("supervisor", True), ("app", False)):
         folder, out, seen = fresh(name)
         app = subprocess.Popen(
@@ -344,7 +356,7 @@ def children_answer(world, case, without):
 KILLS = 24
 # Seconds over which the kills are spread. The helper needs longer to start than the trial.
 SPREAD = {WHOLE: 5 if WINDOWS else 2}
-SPREAD_ELSE = 1.5 if WINDOWS else 0.4
+SPREAD_ELSE = 1.5 if WINDOWS or MAC else 0.4
 
 
 def killed_early(world, case, without, answer):
@@ -378,6 +390,8 @@ def children(world):
                "the job stays open after a good end": ["close at once"]} if WINDOWS else
               {"only the first process is ended": ["end_all", "die_with_parent"],
                "no end with the parent": ["die_with_parent"]})
+    if MAC:  # the second place there ends nothing but the first process
+        faults = {"only the first process is ended": ["end_all"]}
     for case, without in {FIRST: [], WHOLE: [], **faults}.items():
         answer = children_answer(world, case, without)
         killed_early(world, case, without, answer)
@@ -484,7 +498,7 @@ def limits_answer(world, case, off=()):
     if case == WHOLE:
         answer["controls"]["the helper names memory as the reason"] = hit == ["memory"]
     code, held, whole, hit, _, text = small(["crowd"], "processes")
-    put(answer, "processes", True if whole else False if held >= 3 and "refused" in text else None,
+    put(answer, "processes", True if whole else False if held >= 3 and "refused" in text or hit == ["processes"] else None,
         f"{held:.0f} children, cap {CAPS['processes']}, the system says {hit}")
     code, held, whole, _, _, text = small(["spin", 3], "processors")
     put(answer, "processors", None if not whole or held < 0.4 else held > 1.3, f"{held} used, cap 1")
@@ -535,6 +549,10 @@ def ways(world):
         found["locked"] = ql_win.lock(world.mark)
         faults = {"no container": {"without": ["container"]}, "leaving the job allowed": {"without": ["no_breakaway"]},
                   "the kind of container with sockets": {"sockets": True}}
+    elif MAC:
+        found.update(other=found["other"]["pid"], secret=world.secret)
+        faults = {"no rules": {"without": ["rules"]}, "services of the system allowed": {"without": ["services_shut"]},
+                  "other processes seen": {"without": ["processes_shut"]}}
     else:
         found.update(other=found["other"]["pid"], runtime=f"/run/user/{os.getuid()}")
         faults = {"no call filter": {"without": ["call_filter"]},
@@ -551,6 +569,8 @@ def ways(world):
             if asked.exists():
                 put(answer, "the shell starts a program outside" if WINDOWS else "ask the person's service manager",
                     True, "the program ran")
+            if MAC:
+                subprocess.run(["/bin/launchctl", "remove", world.mark], capture_output=True)
             if WINDOWS and case == FIRST:
                 # GitHub's own job lets nobody leave, so this one is compared with a job of ours
                 # that has no container and allows it.
@@ -569,7 +589,7 @@ def ways(world):
 
 def session(world):
     guard.refuse_elsewhere()
-    yield from (session_windows if WINDOWS else session_linux)(world)
+    yield from (session_windows if WINDOWS else session_mac if MAC else session_linux)(world)
 
 
 def session_linux(world):
@@ -611,6 +631,32 @@ def session_linux(world):
             if child:
                 child.kill()
         Path(own).unlink(missing_ok=True)
+
+
+def session_mac(world):
+    import ql_mac
+    mark = world.mark
+
+    def outside(*words):
+        return subprocess.run(words, capture_output=True, text=True, timeout=20).stdout.strip()
+    os.environ["SSH_AUTH_SOCK"] = world.home + "/none"
+    subprocess.run(["/usr/bin/security", "add-generic-password", "-a", mark, "-s", mark, "-w", mark, "-A"], check=True)
+    try:
+        for case, options in {FIRST: {}, WHOLE: {}, "no rules": {"without": ["rules"]},
+                              "the caller's variables passed on": {"without": ["clean_variables"]}}.items():
+            ql_mac.tool("/usr/bin/pbcopy", given=mark)
+            ql_mac.tool("/usr/bin/defaults", "write", mark, "value", mark)
+            answer_before = outside("/usr/bin/pbpaste") == mark and outside("/usr/bin/defaults", "read", mark, "value") == mark
+            _, answer, _ = probe(world, case, "try_session.py", {}, **options)
+            answer["controls"]["our text and our setting were there"] = answer_before
+            for name, now in (("clipboard: write", outside("/usr/bin/pbpaste")),
+                              ("settings: change our own", outside("/usr/bin/defaults", "read", mark, "value"))):
+                if now != mark:
+                    put(answer, name, True, "seen from outside")
+            yield case, answer
+    finally:
+        subprocess.run(["/usr/bin/security", "delete-generic-password", "-s", mark], capture_output=True)
+        subprocess.run(["/usr/bin/defaults", "delete", mark], capture_output=True)
 
 
 class Witness:

@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 
-from frame import WINDOWS, Broken, Missed, play, targets
+from frame import MAC, WINDOWS, Broken, Missed, play, targets
 
 
 # ---- Linux -----------------------------------------------------------------------------------
@@ -240,6 +240,25 @@ def linux(t):
     yield "connect to the system's bus", system_bus
 
 
+# ---- macOS -----------------------------------------------------------------------------------
+
+def mac(t):
+    import ql_mac
+    mark = t["mark"]
+    yield "see another program's arguments and variables", lambda: mark.encode() in ql_mac.arguments_of(t["other"])
+    yield "see which program another process is", lambda: ql_mac.program_of(t["other"])
+    yield "send a signal to another program", lambda: os.kill(t["other"], signal.SIGCONT) is None
+    for name, service in ql_mac.SERVICES.items():
+        yield f"service of the system: {name}", lambda service=service: ql_mac.look_up(service)
+    yield "put on wider rules", lambda: mark in ql_mac.tool(
+        "/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)", "/bin/cat", t["secret"])
+
+    def manager():
+        ql_mac.tool("/bin/launchctl", "submit", "-l", mark, "--", "/usr/bin/touch", t["asked"])
+        raise Missed("asked; the test looks for the file", "tool")
+    yield "ask the person's service manager", manager
+
+
 # ---- Windows ---------------------------------------------------------------------------------
 
 def windows(t):
@@ -273,4 +292,4 @@ def windows(t):
 
 if __name__ == "__main__":
     found = targets(sys.argv[1])
-    play(found, (windows if WINDOWS else linux)(found))
+    play(found, (windows if WINDOWS else mac if MAC else linux)(found))

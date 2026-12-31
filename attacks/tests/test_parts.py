@@ -17,7 +17,7 @@ class Rest(unittest.TestCase):
                 self.assertFalse(guard.hosted(changed), changed)
 
     def test_every_attempt_has_expected_refusals(self):
-        for system in (expected.U22, expected.W22, expected.W25, expected.W11):
+        for system in (expected.U22, expected.W22, expected.W25, expected.W11, *expected.MACS):
             plan = expected.plan(system)
             for attack, names in plan["attempts"].items():
                 self.assertEqual(set(plan["refusals"][attack]), set(names))

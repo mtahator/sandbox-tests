@@ -357,10 +357,10 @@ fn used(pid: i32) -> Option<(u64, u64, u64)> {
 }
 
 /// The time that macOS counts in steps of its own clock.
+#[allow(deprecated, reason = "else one more package only for this call")]
 fn time(steps: u64) -> Duration {
     let mut clock = libc::mach_timebase_info { numer: 0, denom: 0 };
     // SAFETY: room for the answer.
-    #[allow(deprecated, reason = "one more package only for this call")]
     unsafe {
         libc::mach_timebase_info(&raw mut clock);
     }

@@ -8,6 +8,7 @@ class Spec:
     args: list                                    # the program first, by its full path
     folder: str                                   # the run's folder: code/ in/ out/ tmp/
     environment: str = ""                         # folder of the libraries, read-only
+    libraries: list = field(default_factory=list)  # more folders of that kind, at the path that they have
     env: dict = field(default_factory=dict)       # added to the least that the system needs
     extra_read: list = field(default_factory=list)  # one more mount; used by a planted fault
     sockets: bool = False                         # may the program open sockets of its own?

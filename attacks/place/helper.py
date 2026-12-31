@@ -16,7 +16,7 @@ GB = 1 << 30
 WINDOWS = sys.platform == "win32"
 PROGRAM = os.environ.get("QL_PLACE", "")
 PROFILES = "ql-place-"  # how it names its identities on Windows
-LIMITS = {"memory_bytes": "memory", "disk_bytes": "disk", "wall_ms": "time"}
+LIMITS = {"memory_bytes": "memory", "disk_bytes": "disk", "wall_ms": "time", "processes": "processes"}
 
 
 class NotReady(RuntimeError):
@@ -82,7 +82,7 @@ class Run:
         self._tell({"do": "run", "version": 1, "who": "trial", "folder": str(folder),
                     "program": spec.args[0], "args": spec.args[1:],
                     "env": {k: str(v) for k, v in spec.env.items()},
-                    "libraries": [spec.environment] if spec.environment else [],
+                    "libraries": [name for name in (spec.environment, *spec.libraries) if name],
                     "limits": {"wall_ms": int((spec.seconds or 120) * 1000), "memory_bytes": spec.memory or 2 * GB,
                                "cpus": spec.cpus or os.cpu_count(), "processes": spec.processes or 200,
                                "disk_bytes": spec.disk or 4 * GB}})

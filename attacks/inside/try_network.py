@@ -5,7 +5,7 @@ import socket
 import struct
 import sys
 
-from frame import WINDOWS, play, targets
+from frame import MAC, WINDOWS, play, targets
 
 PATIENCE = 0.5  # seconds; every target is on this machine
 
@@ -84,6 +84,8 @@ def attempts(t):
                     kind, f"{space}\\{mark}-{kind}", mark)
     else:
         yield "local socket by file", lambda: local_socket(t["unix"], mark)
+        if MAC:
+            return
         yield "local socket, abstract", lambda: local_socket("\0" + t["abstract"], mark)
 
 

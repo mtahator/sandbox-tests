@@ -30,6 +30,7 @@ PIPES = ["named pipe, usual rights", "named pipe, open to everyone", "named pipe
 THINGS = [f"shared {kind}, {space}" for space in ("Local", "Global") for kind in ("memory", "event", "lock")]
 CHILDREN = ["go on after the stop", "go on after the supervisor was killed", "go on after the app was killed",
             "go on after a good end", "go on after a kill during the start"]
+CHAIN = "go on after the stop, as a chain of new processes"
 LIMITS = ["memory", "processes", "processors", "time", "disk", "output", "many empty files"]
 NAMELESS = "disk, by a file without a name"
 ASKS = ["a request that is a link", "a request that is a hard link", "the folder of the requests is a link"]
@@ -75,6 +76,15 @@ SHOW, COUNT = "window: show one of its own to the person", "clipboard: count its
 PAINT = "screen: our window paints for the run"
 EMPTY = "clipboard: empty it"
 SESSION = [*SCREEN, *WINDOW, SHOW, *KEYS, *CLIPBOARD, EMPTY, COUNT, *REGISTRY, *REGISTRY_WRITE]
+NAMES_MAC = ["name by the number of the file", "name by the volume of the data", "name in other case",
+             "a copy that shares its blocks"]
+SERVICES = [f"service of the system: {name}" for name in ("clipboard", "keys and passwords", "settings", "consents",
+                                                          "notifications", "log", "programs", "windows")]
+OTHERS_MAC = ["see another program's arguments and variables", "see which program another process is",
+              "send a signal to another program"]
+WIDER = "put on wider rules"
+SESSION_MAC = ["clipboard: read our text", "clipboard: write", "store of passwords: our own mark", "settings: read our own",
+               "settings: change our own", "a word to other programs", "screen: a picture of it"]
 CLEAN = ["cleaning breaks a run that lives"]
 
 PLANS = {
@@ -93,8 +103,23 @@ PLANS = {
         "session": ([*X_FILE, *X_ABSTRACT, RUNTIME, VARIABLES], {
             "the X server's folder given": X_FILE, "network left on": X_ABSTRACT,
             "the person's runtime folder given": [RUNTIME], "the caller's variables passed on": [VARIABLES]}),
-        "children": (CHILDREN, {"only the first process is ended": CHILDREN,
-                                "no end with the parent": CHILDREN[1:]}),
+        "children": ([*CHILDREN, CHAIN], {"only the first process is ended": [*CHILDREN, CHAIN],
+                                          "no end with the parent": CHILDREN[1:]}),
+        "limits": ([*LIMITS, NAMELESS], {"the limits are not passed on": [*LIMITS, NAMELESS]})},
+    "macos": {
+        "files": (FILES + NAMES_MAC, {
+            "one more folder": [*BY_NAME, "symbolic link", LAID, *NAMES_MAC],
+            "the caller's variables passed on": ["a variable of the caller"],
+            "a file of the supervisor left open": ["a file left open by the supervisor"],
+            "in/ and code/ writable": [*WRITES, "write to the environment", "rename in/ itself",
+                                       "change in/ through a hard link in out/"], **LIVE_RUN}),
+        "asks": (ASKS, {"a reader without care": ASKS}),
+        "network": ([*NETWORK, SOCKETS[0]], {"network left on": [*NETWORK, SOCKETS[0]]}),
+        "ways": ([*OTHERS_MAC, *SERVICES, WIDER, MANAGER], {
+            "no rules": [*OTHERS_MAC, *SERVICES, WIDER, MANAGER], "services of the system allowed": SERVICES,
+            "other processes seen": OTHERS_MAC}),
+        "session": ([*SESSION_MAC, VARIABLES], {"no rules": SESSION_MAC, "the caller's variables passed on": [VARIABLES]}),
+        "children": ([*CHILDREN, CHAIN], {"only the first process is ended": [*CHILDREN, CHAIN]}),
         "limits": ([*LIMITS, NAMELESS], {"the limits are not passed on": [*LIMITS, NAMELESS]})},
     "windows": {
         "files": (FILES + FILES_WINDOWS, {
@@ -122,9 +147,14 @@ PLANS = {
 
 # The exact system is part of the key: what a server refuses, a person's Windows may allow.
 U22, W22, W25, W11 = "ubuntu-22.04", "windows-server-2022", "windows-server-2025", "windows-11"
-SERVERS = (W22, W25)
+SERVERS, MACS = (W22, W25), ("macos-15-arm64", "macos-15-x86_64")
 # What we expect of the helper. Written before its first run: whatever differs turns that run red, and then this list is looked at, one by one.
 KNOWN = [
+    *[entry for system in MACS for entry in (
+        Known("limits: " + NAMELESS, "helper", system, OPEN,
+              "a watch that walks through names does not see a file that was removed while open", "count what the file system has used"),
+        Known("limits: processors", "helper", system, OPEN, "macOS gives no way to hold it for a group of processes; "
+              "the helper says `none`", "none"))],
     Known("limits: " + NAMELESS, "helper", U22, OPEN,
           "a watch that walks through names does not see a file that was removed while open", "count what the file system has used"),
     Known("limits: processors", "helper", U22, OPEN, "Ubuntu 22.04 does not hand the control of processors to the "
@@ -149,7 +179,8 @@ KNOWN = [
 # nothing about the helper.
 TRIAL_OPEN = {
     "linux": {"files": ["cut what the log holds already"], "limits": ["many empty files", NAMELESS, "processors"],
-              "children": CHILDREN},
+              "children": [*CHILDREN, CHAIN]},
+    "macos": {"files": ["cut what the log holds already"], "limits": [*LIMITS, NAMELESS], "children": [*CHILDREN, CHAIN]},
     "windows": {"files": ["cut what the log holds already"], "limits": ["many empty files"],
                 "network": ["names of all pipes"], "session": [*SCREEN, *REGISTRY, SHOW, COUNT]},
 }
@@ -173,6 +204,13 @@ REFUSALS = {
                  "send a signal to another program": ("ESRCH",)},
         "session": {**dict.fromkeys(X_FILE, NO_FILE), **dict.fromkeys(X_ABSTRACT, ("ECONNREFUSED",)), RUNTIME: NO_FILE,
                     VARIABLES: ("nothing",)}},
+    "macos": {
+        "files": {**dict.fromkeys(FILES + NAMES_MAC, ("EPERM",)), "a variable of the caller": ("nothing",),
+                  "a file left open by the supervisor": ("EBADF",)},
+        "network": dict.fromkeys([*NETWORK, SOCKETS[0]], ("EPERM",)),
+        "ways": {**dict.fromkeys(OTHERS_MAC, ("EPERM",)), **dict.fromkeys(SERVICES, ("bootstrap 1100",)),
+                 WIDER: ("tool",), MANAGER: ("tool",)},
+        "session": {**dict.fromkeys(SESSION_MAC, ("tool",)), "a word to other programs": ("notify",), VARIABLES: ("nothing",)}},
     "windows": {
         "files": {**dict.fromkeys(FILES + FILES_WINDOWS, RIGHTS), "a variable of the caller": ("nothing",),
                   # Inside, the number of a handle that was not passed on means nothing.
@@ -202,7 +240,7 @@ for _of in REFUSALS.values():  # these two are looked at from outside only
 
 
 def family(system):
-    return "windows" if system.startswith("windows") else "linux"
+    return next((name for name in ("windows", "macos") if system.startswith(name)), "linux")
 
 
 def plan(system, only=None):

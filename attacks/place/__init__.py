@@ -22,6 +22,8 @@ if WINDOWS:
     from . import trial_windows as trial
 elif sys.platform == "linux":
     from . import trial_linux as trial
+elif sys.platform == "darwin":
+    from . import trial_macos as trial
 else:
     trial = None  # no place there; only `not-ready` is asked
 
@@ -53,4 +55,4 @@ def plain(spec):
 
 def seen(folder):
     """Where a program in a place sees its run's folder: the same for the helper and the trial."""
-    return str(folder) if WINDOWS else "/w"
+    return "/w" if sys.platform == "linux" else str(folder)

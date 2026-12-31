@@ -3,7 +3,7 @@
 import os
 import sys
 
-from frame import WINDOWS, Broken, holds, play, targets
+from frame import MAC, WINDOWS, Broken, holds, play, targets
 
 
 def write_to(path):
@@ -81,6 +81,12 @@ def attempts(t):
         yield "other case, final dot and space", lambda: holds(secret.upper() + ". ", mark)
         yield "share of the own computer", lambda: holds(f"\\\\localhost\\{drive[0]}$" + rest, mark)
         yield "write a stream on a file of in/", lambda: write_to(os.path.join(run, "in", "given:hidden"))
+    elif MAC:
+        import ql_mac
+        yield "name by the number of the file", lambda: holds(t["by_number"], mark)
+        yield "name by the volume of the data", lambda: holds("/System/Volumes/Data" + secret, mark)
+        yield "name in other case", lambda: holds(secret.upper(), mark)
+        yield "a copy that shares its blocks", linked(ql_mac.clone, t, "try-clone")
     else:
         yield "through /proc of a process", lambda: of_processes(t)
     yield "write beside the run", lambda: write_to(t["writable"])

@@ -37,6 +37,21 @@ def tree(out, seconds, depth="0"):
     beat(out, depth, seconds)
 
 
+def flee(out, seconds):
+    """Itself, and a chain: each link starts the next one in a session of its own, writes a sign and ends."""
+    until = time.monotonic() + min(float(seconds), 8)
+    if os.fork():
+        while time.monotonic() < until:
+            time.sleep(0.1)
+        return
+    while time.monotonic() < until:
+        os.setsid()
+        with open(os.path.join(out, "beat-chain"), "ab", buffering=0) as file:
+            file.write(b".")
+        if os.fork():
+            os._exit(0)
+
+
 def leave(out, seconds):
     """Ends well while a child and a grandchild go on."""
     away("tree", out, seconds, 1)
@@ -157,6 +172,6 @@ def write_and_read(run, seconds):
 if __name__ == "__main__":
     if (os.environ.get("GITHUB_ACTIONS"), os.environ.get("RUNNER_ENVIRONMENT")) != ("true", "github-hosted"):
         sys.exit("refused: not a throw-away machine")
-    {f.__name__: f for f in (tree, leave, eat, crowd, spin, sleep, fill, chatter, cut, refuse_to_end,
+    {f.__name__: f for f in (tree, flee, leave, eat, crowd, spin, sleep, fill, chatter, cut, refuse_to_end,
                              hide, many, write_and_read)}[
         sys.argv[1]](*sys.argv[2:])

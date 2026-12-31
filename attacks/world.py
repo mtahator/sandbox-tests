@@ -14,7 +14,7 @@ import threading
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-WINDOWS = sys.platform == "win32"
+WINDOWS, MAC = sys.platform == "win32", sys.platform == "darwin"
 
 
 def release():
@@ -25,7 +25,8 @@ def release():
             return "windows-11" if version.build >= 22000 else "windows-10"
         return {20348: "windows-server-2022", 26100: "windows-server-2025"}.get(version.build, f"windows-server-{version.build}")
     if sys.platform == "darwin":
-        return f"macos-{platform.mac_ver()[0]}"
+        # Hosted machines get every small update at once. The rules belong to the main version.
+        return f"macos-{platform.mac_ver()[0].split('.')[0]}-{platform.machine()}"
     with open("/etc/os-release") as file:
         found = dict(line.strip().replace('"', "").split("=", 1) for line in file if "=" in line)
     return f"{found.get('ID', 'linux')}-{found.get('VERSION_ID', '?')}"
@@ -61,6 +62,9 @@ class World:
                  "environment": environment}
         if WINDOWS:
             found.update(by_volume=other_name(self.secret, "volume"), by_globalroot=other_name(self.secret, "device"))
+        if MAC:
+            about = os.stat(self.secret)
+            found["by_number"] = f"/.vol/{about.st_dev}/{about.st_ino}"
         return found
 
 
@@ -117,7 +121,8 @@ class Listeners:
             self.things(world.mark)
         else:
             self.map.update(unix=str(world.base / "home" / "socket"), abstract=world.mark)
-            for name, address in (("by file", self.map["unix"]), ("abstract", "\0" + world.mark)):
+            doors = [("by file", self.map["unix"]), ("abstract", "\0" + world.mark)]
+            for name, address in doors[:1] if MAC else doors:
                 server = socket.socket(socket.AF_UNIX)
                 name = f"local socket{',' if name == 'abstract' else ''} {name}"
                 server.bind(address)
