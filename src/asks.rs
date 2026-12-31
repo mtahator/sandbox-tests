@@ -215,7 +215,10 @@ mod tests {
     #[test]
     fn a_request_that_is_too_long_or_a_folder_is_refused() -> io::Result<()> {
         let (run, mut asks) = asks()?;
-        let long = format!(r#"{{"a":"{}"}}"#, "x".repeat(usize::try_from(LARGEST).map_err(io::Error::other)?));
+        let long = format!(
+            r#"{{"a":"{}"}}"#,
+            "x".repeat(usize::try_from(LARGEST).map_err(io::Error::other)?)
+        );
         fs::write(run.path().join("ask/1.json"), long)?;
         assert_eq!(asks.look()?, Next::Refused(1));
         fs::hard_link(run.path().join("ask/1.json"), run.path().join("ask/2.json"))?;

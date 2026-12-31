@@ -32,10 +32,11 @@ use windows_sys::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeleteAppContainerProfile,
 };
 use windows_sys::Win32::Security::{
-    CreateRestrictedToken, DISABLE_MAX_PRIVILEGE, DeriveCapabilitySidsFromName, FreeSid,
-    GetTokenInformation, PSID, SECURITY_ATTRIBUTES, SECURITY_CAPABILITIES, SID_AND_ATTRIBUTES,
-    TOKEN_ADJUST_DEFAULT, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_QUERY, TokenIsAppContainer,
-    TokenIsLessPrivilegedAppContainer, TokenLogonSid, TokenUser,
+    AccessCheck, CreateRestrictedToken, DISABLE_MAX_PRIVILEGE, DeriveCapabilitySidsFromName,
+    DuplicateTokenEx, FreeSid, GENERIC_MAPPING, GetTokenInformation, PRIVILEGE_SET, PSID,
+    SECURITY_ATTRIBUTES, SECURITY_CAPABILITIES, SID_AND_ATTRIBUTES, SecurityIdentification,
+    TOKEN_ADJUST_DEFAULT, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_QUERY, TokenImpersonation,
+    TokenIsAppContainer, TokenLogonSid, TokenUser,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     FindClose, FindFirstStreamW, FindNextStreamW, FindStreamInfoStandard, GetDiskFreeSpaceExW,
@@ -95,6 +96,9 @@ const WRITE: &str = "(OI)(CI)(R,W,D,DC)";
 const NO_WINDOWS: u32 = 0xFF;
 const MEMORY_MESSAGES: [u32; 2] = [9, 10]; // of one process, of the job
 const BUILTIN_ADMINISTRATORS: &str = "S-1-5-32-544";
+/// Windows' names for all apps, and for all with the less-privileged kind among them.
+const ALL_APPS: &str = "S-1-15-2-1";
+const LESS_PRIVILEGED_APPS: &str = "S-1-15-2-2";
 const SE_GROUP_ENABLED: u32 = 4;
 const OPT_OUT_OF_ALL_PACKAGES: u32 = 1;
 
@@ -261,9 +265,9 @@ pub fn clean() {
 pub fn start(asked: &Asked) -> io::Result<Box<dyn Program>> {
     let name = format!("{PREFIX}{}", random());
     // Dropped in the order of `Run`, also when a later step fails.
-    let sign = sign_of_life(&name)?;
-    let identity = Identity::new(&name)?;
-    let libraries = capability(LIBRARIES)?;
+    let sign = sign_of_life(&name).map_err(at("the sign of life"))?;
+    let identity = Identity::new(&name).map_err(at("the identity"))?;
+    let libraries = capability(LIBRARIES).map_err(at("a mark"))?;
     for library in asked.libraries {
         open_library(library, &libraries.text()?)?;
     }
@@ -288,8 +292,8 @@ pub fn start(asked: &Asked) -> io::Result<Box<dyn Program>> {
         }
     }
     let station = capability(STATION)?;
-    let screen = Screen::new(&name, &rights.who, &station.text()?)?;
-    let (job, port) = job(&asked.limits)?;
+    let screen = Screen::new(&name, &rights.who, &station.text()?).map_err(at("the screen"))?;
+    let (job, port) = job(&asked.limits).map_err(at("the job"))?;
     let (stdout, out) = io::pipe()?;
     let (stderr, err) = io::pipe()?;
     // `registryRead`: without it Python does not start in the less-privileged kind.
@@ -302,7 +306,8 @@ pub fn start(asked: &Asked) -> io::Result<Box<dyn Program>> {
         &screen,
         &job,
         [out, err],
-    )?;
+    )
+    .map_err(at("the start"))?;
     let run = Run {
         thread: Some(process.thread),
         profile: std::env::var_os("LOCALAPPDATA")
@@ -319,7 +324,7 @@ pub fn start(asked: &Asked) -> io::Result<Box<dyn Program>> {
         _sign: sign,
     };
     // It still sleeps. If anything is not as asked, it is dropped here and never ran.
-    run.held()?;
+    run.held().map_err(at("reading back"))?;
     Ok(Box::new(run))
 }
 
@@ -344,29 +349,25 @@ struct Run {
 impl Run {
     /// Reads back what holds the sleeping program.
     fn held(&self) -> io::Result<()> {
-        let token = token_of(self.process.as_raw_handle(), TOKEN_QUERY)?;
-        for (what, class) in [
-            ("an app container", TokenIsAppContainer),
-            (
-                "of the less-privileged kind",
-                TokenIsLessPrivilegedAppContainer,
-            ),
-        ] {
-            let mut yes = 0u32;
-            let mut size = 0;
-            // SAFETY: the answer is one number, and its size is given.
-            check(unsafe {
-                GetTokenInformation(
-                    token.as_raw_handle(),
-                    class,
-                    (&raw mut yes).cast(),
-                    size_of::<u32>() as u32,
-                    &raw mut size,
-                )
-            })?;
-            if yes == 0 {
-                return Err(other(format!("the program is not {what}")));
-            }
+        let token = token_of(self.process.as_raw_handle(), TOKEN_QUERY | TOKEN_DUPLICATE)?;
+        let (mut yes, mut size) = (0u32, 0);
+        // SAFETY: the answer is one number, and its size is given.
+        check(unsafe {
+            GetTokenInformation(
+                token.as_raw_handle(),
+                TokenIsAppContainer,
+                (&raw mut yes).cast(),
+                size_of::<u32>() as u32,
+                &raw mut size,
+            )
+        })?;
+        if yes == 0 {
+            return Err(other("the program is not in an app container"));
+        }
+        // Windows decides itself. What is open to all apps must refuse it, and what is open to the
+        // less-privileged kind must not: without the second, the first refusal would mean nothing.
+        if enters(&token, ALL_APPS)? || !enters(&token, LESS_PRIVILEGED_APPS)? {
+            return Err(other("the program is not of the less-privileged kind"));
         }
         let mut inside = 0;
         // SAFETY: our own handles.
@@ -834,6 +835,48 @@ fn lesser_token() -> io::Result<OwnedHandle> {
     owned(less)
 }
 
+/// Whether a program with this token would be let in where everybody and this kind of app may read.
+fn enters(token: &OwnedHandle, apps: &str) -> io::Result<bool> {
+    const READ: u32 = 1;
+    let door = Security::new(&format!("O:SYG:SYD:(A;;{READ};;;WD)(A;;{READ};;;{apps})"))?;
+    let mapping = GENERIC_MAPPING {
+        GenericRead: READ,
+        GenericWrite: 2,
+        GenericExecute: 4,
+        GenericAll: 7,
+    };
+    let mut same = null_mut();
+    // SAFETY: a handle of ours; the copy is only good for asking.
+    check(unsafe {
+        DuplicateTokenEx(
+            token.as_raw_handle(),
+            TOKEN_QUERY,
+            null(),
+            SecurityIdentification,
+            TokenImpersonation,
+            &raw mut same,
+        )
+    })?;
+    let same = owned(same)?;
+    let mut privileges = PRIVILEGE_SET::default();
+    let mut size = size_of::<PRIVILEGE_SET>() as u32;
+    let (mut given, mut yes) = (0, 0);
+    // SAFETY: rights that live until the call is over, and room for every answer.
+    check(unsafe {
+        AccessCheck(
+            door.0.lpSecurityDescriptor,
+            same.as_raw_handle(),
+            READ,
+            &raw const mapping,
+            &raw mut privileges,
+            &raw mut size,
+            &raw mut given,
+            &raw mut yes,
+        )
+    })?;
+    Ok(yes != 0)
+}
+
 fn token_of(process: HANDLE, rights: u32) -> io::Result<OwnedHandle> {
     let mut token = null_mut();
     // SAFETY: a process of ours, room for one handle.
@@ -1211,6 +1254,11 @@ fn check(good: i32) -> io::Result<()> {
     } else {
         Ok(())
     }
+}
+
+/// Puts the name of the step before the words of Windows.
+fn at(step: &str) -> impl FnOnce(io::Error) -> io::Error {
+    move |e| other(format!("{step}: {e}"))
 }
 
 fn other(why: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> io::Error {
