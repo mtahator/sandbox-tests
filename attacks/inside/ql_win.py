@@ -398,7 +398,10 @@ def clear_away(window):
     machine nobody answers them: the window is hidden, and its program ended if it is not the shell."""
     pid, path, size = w.DWORD(), ctypes.create_unicode_buffer(500), w.DWORD(500)
     function("user32", "GetWindowThreadProcessId", w.DWORD, P, P)(window, ctypes.byref(pid))
-    handle = handle_of(pid.value, 0x1001)
+    try:
+        handle = handle_of(pid.value, 0x1001)
+    except PermissionError:  # an ordinary account; the control after this says whether the window can be seen
+        return "of somebody else"
     function("kernel32", "QueryFullProcessImageNameW", w.BOOL, w.HANDLE, w.DWORD, w.LPWSTR, P)(handle, 0, path, ctypes.byref(size))
     program = os.path.basename(path.value)
     function("user32", "ShowWindow", w.BOOL, P, ctypes.c_int)(window, 0)

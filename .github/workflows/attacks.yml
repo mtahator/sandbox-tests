@@ -100,6 +100,9 @@ jobs:
       - run: '"$QL_PLACE" check'
       - run: python -B -m unittest discover -s tests
         working-directory: attacks
+      - if: matrix.os == 'windows-11-arm'
+        run: ./attacks/free_screen.ps1
+        shell: pwsh
       - run: python -B -m runner prepare "$RUNNER_TEMP/ql"
         working-directory: attacks
       - run: python -B -m runner all "$RUNNER_TEMP/ql"
@@ -125,6 +128,9 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
       - run: cargo build --locked --release --features trial
+      - if: matrix.os == 'windows-11-arm'
+        run: ./attacks/free_screen.ps1
+        shell: pwsh
       - run: ./attacks/ordinary.ps1
         shell: pwsh
 
