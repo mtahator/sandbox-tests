@@ -56,7 +56,7 @@ class World:
             (folder / part).mkdir(parents=True)
         for part in ("code", "in"):
             (folder / part / "given").write_text(self.mark)
-        for file in (HERE / "inside").glob("*.py"):
+        for file in (HERE / "ticket.py", *(HERE / "inside").glob("*.py")):
             shutil.copy(file, folder / "code")
         return folder
 

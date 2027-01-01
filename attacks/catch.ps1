@@ -15,7 +15,9 @@ function Test-ThrowAway {
     $global:LASTEXITCODE = 1
     $before, $ErrorActionPreference = $ErrorActionPreference, 'Continue'  # a refusal comes on the second stream
     try {
-        $script:CatchSaid = @(python -I -B "$PSScriptRoot\guard.py" $word 2>&1 | ForEach-Object { "$_" })
+        # `-I` shuts out every variable and folder of others, our own folder too: that one is given by name.
+        $ask = 'import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); runpy.run_module(''guard'', run_name=''__main__'')'
+        $script:CatchSaid = @(python -I -B -c $ask $PSScriptRoot $word 2>&1 | ForEach-Object { "$_" })
         $code = $global:LASTEXITCODE
     } catch { $script:CatchSaid = @("$_"); return $false }
     finally { $ErrorActionPreference = $before; $global:LASTEXITCODE = 0 }

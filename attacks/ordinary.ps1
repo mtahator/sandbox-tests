@@ -46,7 +46,7 @@ set PATH=$(Split-Path $python);%PATH%
 cd /d $root\attacks
 whoami /groups
 "%QL_PLACE%" check
-python -I -B guard.py
+python -B guard.py
 python -B -m runner prepare $root\ql
 if errorlevel 1 goto end
 $work
