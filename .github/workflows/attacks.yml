@@ -54,6 +54,8 @@ jobs:
         working-directory: attacks
       - run: /usr/bin/python3 -B -m runner prepare "$HOME/ql"
         working-directory: attacks
+      - run: /usr/bin/python3 -B -m runner harmless "$HOME/ql"
+        working-directory: attacks
       - run: /usr/bin/python3 -B -m runner all "$HOME/ql"
         working-directory: attacks
       - name: answers
@@ -107,6 +109,8 @@ jobs:
         shell: pwsh
       - run: python -B -m runner prepare "$RUNNER_TEMP/ql"
         working-directory: attacks
+      - run: python -B -m runner harmless "$RUNNER_TEMP/ql"
+        working-directory: attacks
       - run: python -B -m runner all "$RUNNER_TEMP/ql"
         working-directory: attacks
       - name: answers
@@ -134,7 +138,7 @@ jobs:
         run: ./attacks/free_screen.ps1
         shell: pwsh
       - run: ./attacks/ordinary.ps1
-        shell: pwsh
+        shell: powershell
 
   # Two processors: Apple's and Intel's.
   macos:
@@ -165,6 +169,7 @@ jobs:
       - run: |
           python3 -B -m unittest discover -s tests
           python3 -B -m runner prepare "$HOME/ql"
+          python3 -B -m runner harmless "$HOME/ql"
           python3 -B -m runner all "$HOME/ql"
         working-directory: attacks
       - name: answers

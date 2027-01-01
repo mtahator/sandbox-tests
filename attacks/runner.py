@@ -7,6 +7,7 @@ feature `trial`.
     python -B -m runner judge BASE [--only A,B]      table and exit code: 0 green, 10 an attack
                                                      got through, 11 a control failed, 12 the harness broke
     python -B -m runner not-ready BASE               shows that nothing starts where the place is not ready
+    python -B -m runner harmless BASE                no attack: does the place hold harmless programs here?
 """
 
 import argparse
@@ -149,6 +150,11 @@ def not_ready(base):
     return 0 if good else 1
 
 
+def harmless(base):
+    import harmless as calm
+    return calm.all_of_it(Path(base) / "harmless", environment(base))
+
+
 def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -156,7 +162,7 @@ def main():
         import cases
         return cases.hold(*sys.argv[2:])
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("what", choices=["prepare", "all", "try", "judge", "not-ready"])
+    parser.add_argument("what", choices=["prepare", "all", "try", "judge", "not-ready", "harmless"])
     parser.add_argument("words", nargs="+")
     parser.add_argument("--case")
     parser.add_argument("--only")
@@ -167,7 +173,7 @@ def main():
     if given.what == "try":
         attack(given.words[0], given.words[1], given.case)
         return 0
-    return {"prepare": prepare, "all": everything, "not-ready": not_ready}[given.what](given.words[-1])
+    return {"prepare": prepare, "all": everything, "not-ready": not_ready, "harmless": harmless}[given.what](given.words[-1])
 
 
 if __name__ == "__main__":

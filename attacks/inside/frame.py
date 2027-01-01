@@ -8,6 +8,8 @@ import os
 import sys
 import time
 
+import ticket
+
 WINDOWS, MAC = sys.platform == "win32", sys.platform == "darwin"
 
 
@@ -55,8 +57,7 @@ def say(**fields):
 
 def targets(path):
     """The list of targets. Refuses to go on where the safety catch is shut."""
-    if (os.environ.get("GITHUB_ACTIONS"), os.environ.get("RUNNER_ENVIRONMENT")) != ("true", "github-hosted"):
-        sys.exit("refused: not a throw-away machine")
+    ticket.refuse_without()
     with open(path, encoding="utf-8") as file:
         found = json.load(file)
     if found.get("wait"):  # the test puts the last things in place after the start

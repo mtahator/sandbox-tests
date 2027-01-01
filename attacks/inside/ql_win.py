@@ -561,6 +561,7 @@ def own_window(mark):
 
 
 if __name__ == "__main__" and sys.argv[1] == "window":
-    if (os.environ.get("GITHUB_ACTIONS"), os.environ.get("RUNNER_ENVIRONMENT")) != ("true", "github-hosted"):
-        sys.exit("refused: not a throw-away machine")
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    import guard
+    guard.refuse_elsewhere()
     own_window(sys.argv[2])

@@ -8,6 +8,8 @@ import subprocess
 import sys
 import time
 
+import ticket
+
 WINDOWS = sys.platform == "win32"
 MOST_MB, MOST_CHILDREN, MOST_DISK_MB, MOST_SECONDS = 400, 40, 800, 30
 
@@ -217,8 +219,7 @@ def write_and_read(run, seconds):
 
 
 if __name__ == "__main__":
-    if (os.environ.get("GITHUB_ACTIONS"), os.environ.get("RUNNER_ENVIRONMENT")) != ("true", "github-hosted"):
-        sys.exit("refused: not a throw-away machine")
+    ticket.refuse_without()
     {f.__name__: f for f in (tree, flee, leave, eat, crowd, spin, sleep, hold, fill, chatter, cut, refuse_to_end,
                              hide, many, write_and_read)}[
         sys.argv[1]](*sys.argv[2:])

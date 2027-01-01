@@ -1,6 +1,10 @@
-# Runs the attacks as an ordinary account of this throw-away machine. Refuses everywhere else.
+# Runs the attacks, or only the harmless programs, as an ordinary account of this throw-away machine. Refuses
+# everywhere else.
+param([ValidateSet('attacks', 'harmless')][string]$What = 'attacks',
+      [string]$Helper = (Join-Path $PSScriptRoot '..\target\release\ql-place.exe'))
 $ErrorActionPreference = 'Stop'
-if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'refused: not a throw-away machine' }
+python -B (Join-Path $PSScriptRoot 'guard.py')
+if ($LASTEXITCODE -ne 0) { throw 'refused: not a throw-away machine' }
 
 $name, $root = 'ordinary', 'C:\ql-ordinary'
 $words = [guid]::NewGuid().ToString() + 'Aa1!'
@@ -13,15 +17,20 @@ New-Item $key -Force | Out-Null
 Set-ItemProperty $key AllowDevelopmentWithoutDevLicense 1 -Type DWord
 
 New-Item -ItemType Directory $root | Out-Null
-Copy-Item (Join-Path $PSScriptRoot '..\attacks') $root -Recurse
-Copy-Item (Join-Path $PSScriptRoot '..\target\release\ql-place.exe') $root
+Copy-Item $PSScriptRoot "$root\attacks" -Recurse
+Copy-Item $Helper $root
+# A Windows without Microsoft's library for C programs: then it lies beside the helper.
+Copy-Item (Join-Path (Split-Path $Helper) 'vcruntime140*.dll') $root
 icacls $root /grant "${name}:(OI)(CI)M" /Q | Out-Null
 
 $python = (Get-Command python).Source
+if ($What -eq 'harmless') { $work = "python -B -m runner harmless $root\ql" }
+else { $work = "python -B -m runner all $root\ql`r`npython -B -m runner judge $root\ql" }
 @"
 @echo off
-set GITHUB_ACTIONS=true
-set RUNNER_ENVIRONMENT=github-hosted
+set GITHUB_ACTIONS=$env:GITHUB_ACTIONS
+set RUNNER_ENVIRONMENT=$env:RUNNER_ENVIRONMENT
+set QL_THROW_AWAY=$env:QL_THROW_AWAY
 rem The summary of the job belongs to the one who started it.
 set GITHUB_STEP_SUMMARY=
 set GITHUB_SHA=$env:GITHUB_SHA
@@ -37,8 +46,10 @@ set PATH=$(Split-Path $python);%PATH%
 cd /d $root\attacks
 whoami /groups
 "%QL_PLACE%" check
-python -B -m runner prepare $root\ql && python -B -m runner all $root\ql
-python -B -m runner judge $root\ql
+python -B -m runner prepare $root\ql
+if errorlevel 1 goto end
+$work
+:end
 echo %ERRORLEVEL% > $root\code
 "@ | Set-Content "$root\go.cmd" -Encoding ascii
 

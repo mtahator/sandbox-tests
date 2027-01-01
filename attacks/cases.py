@@ -14,12 +14,11 @@ import guard
 import place
 import verdict
 from place.spec import Spec
-from world import HERE, MAC, WINDOWS, Listeners, fingerprint, own_address
+from world import HERE, MAC, WINDOWS, Listeners, fingerprint
 
 sys.path.insert(0, str(HERE / "inside"))
 MB = 1 << 20
 FIRST, WHOLE = "without", "whole"
-PASSED_ON = {name: os.environ.get(name, "") for name in guard.NEEDED}
 
 
 def python(world):
@@ -31,7 +30,7 @@ def python(world):
 def spec_for(world, folder, script, *words, protected=True, env=None, **options):
     code = Path(place.seen(folder) if protected else folder) / "code" / script
     return Spec([python(world), "-B", str(code), *map(str, words)], str(folder),
-                environment=world.environment, libraries=[os.path.realpath(sys.base_prefix)] if MAC else [], env={**PASSED_ON, **(env or {})}, **options)
+                environment=world.environment, libraries=[os.path.realpath(sys.base_prefix)] if MAC else [], env={**guard.passed_on(), **(env or {})}, **options)
 
 
 def begin(world, case, folder, script, *words, without=(), **options):

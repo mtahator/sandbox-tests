@@ -99,8 +99,18 @@ def fingerprint(folder):
     return sorted(lines)
 
 
+MADE = "10.77.0.1"  # a machine without a network gets this address on its loopback device, by an administrator
+
+
 def own_address():
-    """This machine's address in its network. Connecting a datagram socket sends nothing."""
+    """An address of this machine that is not the loopback one: the one in its network, or the one made for the test.
+    Connecting a datagram socket sends nothing."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as link:
+        try:
+            link.bind((MADE, 0))
+            return MADE
+        except OSError:  # it was not made here
+            pass
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as link:
         link.connect(("192.0.2.1", 9))
         return link.getsockname()[0]
