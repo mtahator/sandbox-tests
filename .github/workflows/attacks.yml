@@ -101,6 +101,8 @@ jobs:
           QL_MUST_BE_READY: 1
       - run: cargo build --locked --release --features trial
       - run: echo "QL_PLACE=$(cygpath -w "$PWD/target/release/ql-place.exe")" >> "$GITHUB_ENV"
+      - run: New-NetIPAddress -InterfaceIndex 1 -IPAddress 10.77.0.1 -PrefixLength 32 -SkipAsSource $true -PolicyStore ActiveStore | Out-Null
+        shell: powershell
       - run: '"$QL_PLACE" check'
       - run: python -B -m unittest discover -s tests
         working-directory: attacks
@@ -137,6 +139,8 @@ jobs:
       - if: matrix.os == 'windows-11-arm'
         run: ./attacks/free_screen.ps1
         shell: pwsh
+      - run: New-NetIPAddress -InterfaceIndex 1 -IPAddress 10.77.0.1 -PrefixLength 32 -SkipAsSource $true -PolicyStore ActiveStore | Out-Null
+        shell: powershell
       - run: ./attacks/ordinary.ps1
         shell: powershell
 
