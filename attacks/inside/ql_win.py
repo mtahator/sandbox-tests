@@ -12,7 +12,9 @@ import threading
 import time
 import uuid
 
-from frame import Broken, Missed, tried
+if __name__ == "__main__":  # started outside by the test: the ticket and the guard stand one folder higher
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from frame import Broken, Missed, tried  # noqa: E402
 
 P = ctypes.c_void_p
 TRANSFERS = "4991D34B-80A1-4291-83B6-3328366B9097"
@@ -561,7 +563,6 @@ def own_window(mark):
 
 
 if __name__ == "__main__" and sys.argv[1] == "window":
-    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     import guard
     guard.refuse_elsewhere()
     own_window(sys.argv[2])

@@ -4,11 +4,11 @@ the inside of Windows Sandbox, which is deleted when it is closed. Anything else
     python -B guard.py      says what it sees; exit code 77 only on a throw-away machine
 """
 
+import ctypes
 import hashlib
 import json
 import os
 import socket
-import subprocess
 import sys
 from pathlib import Path
 
@@ -106,10 +106,13 @@ def virtual():
             return maker() == VIRTUAL
         if sys.platform == "linux":
             about = Path("/sys/class/dmi/id")
-            return tuple((about / name).read_text().strip() for name in ("sys_vendor", "product_name")) == VIRTUAL
-        said = subprocess.run(["/usr/sbin/sysctl", "-n", "kern.hv_vmm_present"], capture_output=True, text=True, timeout=10)
-        return said.stdout.strip() == "1"
-    except (OSError, subprocess.SubprocessError):
+            vendor, product = ((about / name).read_text().strip() for name in ("sys_vendor", "product_name"))
+            # GitHub hosts Linux at two places.
+            return (vendor, product) == VIRTUAL or (vendor == "Amazon EC2" and not product.endswith("metal"))
+        answer, size = ctypes.c_int(0), ctypes.c_size_t(4)
+        failed = ctypes.CDLL(None).sysctlbyname(b"kern.hv_vmm_present", ctypes.byref(answer), ctypes.byref(size), None, 0)
+        return failed == 0 and answer.value == 1
+    except (OSError, AttributeError):
         return False
 
 

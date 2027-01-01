@@ -7,7 +7,9 @@ import struct
 import sys
 import time
 
-from frame import Missed
+if __name__ == "__main__":  # started outside by the test: the ticket and the guard stand one folder higher
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from frame import Missed  # noqa: E402
 
 COLOURS = (0xA1B2C3, 0x13579B, 0xC0FFEE, 0x0DD1E5)
 WIDE, HIGH = 160, 40
@@ -193,7 +195,6 @@ def own_window(address, mark):
 
 
 if __name__ == "__main__" and sys.argv[1] == "window":
-    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     import guard
     guard.refuse_elsewhere()
     own_window(sys.argv[2], sys.argv[3])
