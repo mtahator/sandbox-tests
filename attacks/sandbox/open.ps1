@@ -1,5 +1,6 @@
 # Opens Windows Sandbox for one step. Runs on the computer itself and starts no program of the tests there: it copies
-# files, asks the helper for its name, writes the settings and opens the window. It switches nothing on and ends nothing.
+# files, lets the helper check itself (it holds one empty program for a moment, as the app does), writes the settings
+# and opens the window. It switches nothing on and ends nothing.
 #
 #   open.ps1 -Step harmless -Helper <ql-place.exe, built with `trial`> -Commit <commit> -Base <empty or own folder>
 param(

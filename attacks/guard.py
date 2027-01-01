@@ -100,8 +100,8 @@ def in_sandbox(environment=None, facts=None):
 
 
 def virtual():
-    """The machine itself says that it is a virtual one. A computer on a desk never does, nor does a container or
-    a second Linux on it."""
+    """The machine itself says that it is a virtual one. A computer on a desk never does, nor does a
+    second Linux on it."""
     try:
         if sys.platform == "win32":
             return maker() == VIRTUAL

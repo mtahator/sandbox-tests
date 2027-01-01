@@ -2,13 +2,15 @@
 # the shell, so on this throw-away machine it is ended for good. Refuses everywhere else.
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\catch.ps1"
-if (-not (Test-ThrowAway)) { throw 'refused: not a throw-away machine' }
-
-Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' AutoRestartShell 0 -Type DWord
-$shell = 'explorer', 'WWAHost', 'PickerHost', 'StartMenuExperienceHost', 'ShellExperienceHost', 'SearchHost'
-foreach ($round in 1..5) {
-    Get-Process $shell -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-    Start-Sleep 2
+# One block: pasted into a console, a `throw` would not stop the lines after it.
+if (Test-ThrowAway) {
+    Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' AutoRestartShell 0 -Type DWord
+    $shell = 'explorer', 'WWAHost', 'PickerHost', 'StartMenuExperienceHost', 'ShellExperienceHost', 'SearchHost'
+    foreach ($round in 1..5) {
+        Get-Process $shell -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep 2
+    }
+    'Still there: ' + ((Get-Process $shell -ErrorAction SilentlyContinue).Name -join ', ')
+    exit 0
 }
-'Still there: ' + ((Get-Process $shell -ErrorAction SilentlyContinue).Name -join ', ')
-exit 0
+else { throw "refused: not a throw-away machine. $($CatchSaid -join '; ')" }
