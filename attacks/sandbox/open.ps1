@@ -1,5 +1,5 @@
 # Opens Windows Sandbox for one step. Runs on the computer itself and starts no program of the tests there: it copies
-# files, writes the settings and opens the window. It switches nothing on and ends nothing.
+# files, asks the helper for its name, writes the settings and opens the window. It switches nothing on and ends nothing.
 #
 #   open.ps1 -Step harmless -Helper <ql-place.exe, built with `trial`> -Commit <commit> -Base <empty or own folder>
 param(
@@ -16,12 +16,15 @@ $programs = Join-Path $Base 'programs'
 $results = Join-Path $Base ("results-$Step-" + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 if ((Test-Path $Base) -and (Get-ChildItem $Base -Force) -and -not (Test-Path (Join-Path $Base 'made-by-open'))) { throw "not ours: $Base" }
 
+$told = & $Helper check | ConvertFrom-Json
+if (-not $told.trial) { throw 'this ql-place was not built for trials' }
+
 New-Item -ItemType Directory -Force $Base, $programs, $results | Out-Null
 '' | Set-Content (Join-Path $Base 'made-by-open')
 robocopy (Split-Path $PSScriptRoot) "$programs\attacks" /MIR /XD __pycache__ /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { throw 'the suite was not copied' }
 # Python as it comes; nothing that was added to it later.
-robocopy $Python "$programs\python" /MIR /XD __pycache__ site-packages Doc test tcl Scripts share include libs /NFL /NDL /NJH /NJS /NP | Out-Null
+robocopy $Python "$programs\python" /MIR /XD __pycache__ site-packages Doc test tcl Scripts share etc include libs /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { throw 'Python was not copied' }
 New-Item -ItemType Directory -Force "$programs\python\Lib\site-packages" | Out-Null
 Copy-Item $Helper "$programs\ql-place.exe"
@@ -33,7 +36,7 @@ $hash = -join ([Security.Cryptography.SHA256]::Create().ComputeHash($name) | For
 "{`"computer`": `"$hash`"}" | Set-Content "$programs\outside.json" -Encoding ascii
 
 $settings = Join-Path $Base "$Step.wsb"
-$shown = { param($path) [Security.SecurityElement]::Escape((Resolve-Path $path).Path) }
+$shown = { param($path) [Security.SecurityElement]::Escape((Resolve-Path -LiteralPath $path).Path) }
 @"
 <Configuration>
   <Networking>Disable</Networking>
@@ -61,6 +64,7 @@ $shown = { param($path) [Security.SecurityElement]::Escape((Resolve-Path $path).
   </LogonCommand>
 </Configuration>
 "@ | Set-Content $settings -Encoding utf8
+"helper:   code $($told.code) for $($told.system)"
 "settings: $settings"
 "results:  $results"
 if ($PrepareOnly) { 'prepared only'; exit 0 }

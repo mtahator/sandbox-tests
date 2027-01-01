@@ -12,6 +12,8 @@ None), `stop()`, `close()`, `messages()` (limits that were hit).
 
 import sys
 
+import guard
+
 from . import helper
 from . import plain as _plain
 from .helper import NotReady  # noqa: F401  (part of the face)
@@ -41,15 +43,18 @@ def ready():
 
 
 def start(spec):
+    guard.refuse_elsewhere()
     return helper.Run(spec)
 
 
 def fault(spec, without=()):
+    guard.refuse_elsewhere()
     spec.without = frozenset(without)
     return trial.Run(spec)
 
 
 def plain(spec):
+    guard.refuse_elsewhere()
     return _plain.Run(spec)
 
 

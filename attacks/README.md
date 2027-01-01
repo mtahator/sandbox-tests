@@ -37,13 +37,14 @@ The build for trials differs from the one that ships in one thing: whose code it
 
 For a build of Windows that GitHub does not host. The sandbox uses the Windows of the computer that opens it, and is
 deleted when it closes. `sandbox/open.ps1` copies the suite, the helper and Python into one folder, writes the settings
-(no network, clipboard, graphics, sound, camera or printer; that folder to read, one for the results to write) and opens
+(no network, clipboard, graphics, microphone, camera or printer; that folder to read, one for the results to write) and opens
 it. `sandbox/inside.ps1` does one step and closes it: `harmless` first, then `administrator`, then `ordinary`.
 
 The catch measures six facts there, and all must hold: the firmware is that of a virtual machine, the sandbox's own
 account has its folder, there is no way to another machine, the shared programs cannot be changed, the folder for
 results is there, and the computer's name is not that of the one that opened it. The programs inside the place see too
-little for that, so they get a ticket from the catch that ends after twenty minutes.
+little for that, so they get a ticket from the catch that ends after two minutes. On GitHub it is the same, and there too the machine
+must be a virtual one: the variables alone open nothing.
 
 There is no network, so an administrator gives the loopback device the address `10.77.0.1`, and the attack on the
 "own address" goes there. Files in the results folder were written beside attacks: read them as text, start none.

@@ -1,16 +1,20 @@
 # Runs inside Windows Sandbox when it opens. The step stands in `step.txt`, written by `open.ps1`. Everything that
 # it says goes to C:\ql-results; then the sandbox closes itself and is gone. Windows PowerShell 5.1.
-$ErrorActionPreference = 'Continue'  # a refusal comes on the second stream, and must be written down
+$ErrorActionPreference = 'Stop'
 $programs, $results, $work = 'C:\ql-programs', 'C:\ql-results', 'C:\ql-work'
 $env:QL_THROW_AWAY = 'windows-sandbox'
 $env:PATH = "$programs\python;$env:PATH"
 
 # First the catch. Where it is shut nothing is changed, and nothing is closed or switched off either.
-$seen = python -B "$programs\attacks\guard.py" 2>&1 | ForEach-Object { "$_" }
-$open = $LASTEXITCODE -eq 0
-if (Test-Path $results) { $seen | Set-Content "$results\catch.txt" -Encoding utf8 }
-if (-not $open) { 'shut' | Set-Content "$results\done.txt"; exit 1 }
-$ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\..\catch.ps1"
+$open = (Test-ThrowAway) -eq $true
+if ((Test-VirtualMachine) -and (Test-Path $results)) {
+    $CatchSaid | Set-Content "$results\catch.txt" -Encoding utf8
+    if (-not $open) { 'shut' | Set-Content "$results\done.txt" }
+}
+if (-not $open) { throw 'refused: not a throw-away machine' }
+# Whatever hangs, the sandbox is gone after 45 minutes.
+Start-Process powershell.exe '-NoProfile -Command "Start-Sleep 2700; shutdown.exe /s /t 0"' -WindowStyle Hidden
 
 $code = 99
 try {
@@ -24,7 +28,7 @@ try {
     $run = {
         'Windows: ' + (Get-CimInstance Win32_OperatingSystem | ForEach-Object { "$($_.Caption) $($_.Version) $($_.OSArchitecture)" })
         'Processor: ' + (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
-        'Account: ' + (whoami) + ', administrator: ' + ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators')
+        'Account: ' + (whoami) + ', administrator: ' + ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
         Get-Service Spooler, LanmanServer, Schedule, Winmgmt, VaultSvc, seclogon, EventLog -ErrorAction SilentlyContinue | ForEach-Object { "Service $($_.Name): $($_.Status)" }
         'Free memory, MB: ' + [int]((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1024)
         & $env:QL_PLACE check
@@ -62,4 +66,5 @@ try {
 catch { "broke: $_" | Out-File "$results\said.txt" -Append -Encoding utf8 }
 "$code" | Set-Content "$results\done.txt"
 Start-Sleep 3
+if (-not (Test-VirtualMachine)) { exit 1 }
 shutdown.exe /s /t 0

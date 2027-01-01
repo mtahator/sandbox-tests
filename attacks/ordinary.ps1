@@ -3,8 +3,8 @@
 param([ValidateSet('attacks', 'harmless')][string]$What = 'attacks',
       [string]$Helper = (Join-Path $PSScriptRoot '..\target\release\ql-place.exe'))
 $ErrorActionPreference = 'Stop'
-python -B (Join-Path $PSScriptRoot 'guard.py')
-if ($LASTEXITCODE -ne 0) { throw 'refused: not a throw-away machine' }
+. "$PSScriptRoot\catch.ps1"
+if (-not (Test-ThrowAway)) { throw 'refused: not a throw-away machine' }
 
 $name, $root = 'ordinary', 'C:\ql-ordinary'
 $words = [guid]::NewGuid().ToString() + 'Aa1!'

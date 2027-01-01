@@ -1,20 +1,24 @@
 """The safety catch: attacks run only on throw-away machines. There are two kinds: a machine hosted by GitHub, and
 the inside of Windows Sandbox, which is deleted when it is closed. Anything else is refused, and so is any doubt.
 
-    python -B guard.py      says what it sees; exit code 0 only on a throw-away machine
+    python -B guard.py      says what it sees; exit code 77 only on a throw-away machine
 """
 
 import hashlib
 import json
 import os
 import socket
+import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "inside"))
-from ticket import ASKED, NEEDED, WORD, hosted, ticks  # noqa: E402
+import ticket  # noqa: E402
+
+NEEDED = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted"}
 
 # Windows Sandbox. The word alone opens nothing: every fact below is measured, and all must hold.
+ASKED, WORD = "QL_THROW_AWAY", "windows-sandbox"
 PROGRAMS, RESULTS = Path("C:/ql-programs"), Path("C:/ql-results")  # the only two folders shared with the outside
 OUTSIDE = PROGRAMS / "outside.json"  # written by the computer that opens the sandbox: a hash of its own name
 ACCOUNT = Path("C:/Users/WDAGUtilityAccount")  # the sandbox's own account; elsewhere it exists, but has no folder
@@ -45,13 +49,13 @@ def maker():
 def no_way_out():
     """No route to any other machine. Connecting a datagram socket sends nothing."""
     for family, address in ((socket.AF_INET, "192.0.2.1"), (socket.AF_INET6, "2001:db8::1")):
-        with socket.socket(family, socket.SOCK_DGRAM) as link:
-            try:
+        try:
+            with socket.socket(family, socket.SOCK_DGRAM) as link:
                 link.connect((address, 9))
                 return False
-            except OSError as error:
-                if getattr(error, "winerror", None) not in (10051, 10065):  # no such network, no such host
-                    raise
+        except OSError as error:
+            if getattr(error, "winerror", None) not in (10047, 10051, 10065):  # no such kind, network, host
+                raise
     return True
 
 
@@ -59,7 +63,7 @@ def cannot_write(folder):
     trial = folder / f"trial-{os.getpid()}"
     try:
         trial.write_text("")
-    except OSError:
+    except PermissionError:  # any other error, a full disk say, tells nothing
         return folder.is_dir()
     trial.unlink()
     return False
@@ -89,28 +93,36 @@ def measure(facts=None):
 
 def in_sandbox(environment=None, facts=None):
     environment = os.environ if environment is None else environment
-    if environment.get(ASKED, "").split(":")[0] != WORD or sys.platform != "win32":
+    if environment.get(ASKED) != WORD or sys.platform != "win32":
         return False
     found = measure(facts)
     return bool(found) and all(found.values())
 
 
-def on_github():
-    """The variables alone are quickly set by hand; on Windows the firmware must say the same."""
-    if not hosted():
-        return False
+def virtual():
+    """The machine itself says that it is a virtual one. A computer on a desk never does, nor does a container or
+    a second Linux on it."""
     try:
-        return sys.platform != "win32" or maker() == VIRTUAL
-    except OSError:
+        if sys.platform == "win32":
+            return maker() == VIRTUAL
+        if sys.platform == "linux":
+            about = Path("/sys/class/dmi/id")
+            return tuple((about / name).read_text().strip() for name in ("sys_vendor", "product_name")) == VIRTUAL
+        said = subprocess.run(["/usr/sbin/sysctl", "-n", "kern.hv_vmm_present"], capture_output=True, text=True, timeout=10)
+        return said.stdout.strip() == "1"
+    except (OSError, subprocess.SubprocessError):
         return False
+
+
+def on_github(environment=None, is_virtual=virtual):
+    """The variables alone are quickly left behind somewhere; the machine must be a virtual one too."""
+    environment = os.environ if environment is None else environment
+    return all(environment.get(name) == value for name, value in NEEDED.items()) and is_virtual() is True
 
 
 def passed_on():
-    """What a program inside a place is told. It sees too little to measure the facts itself, so it gets a ticket
-    that the catch wrote after measuring, and that soon ends."""
-    if on_github():
-        return dict(NEEDED)
-    return {ASKED: f"{WORD}:{ticks()}"} if in_sandbox() else {}
+    """What a program inside a place is given."""
+    return ticket.write() if on_github() or in_sandbox() else {}
 
 
 def refuse_elsewhere():
@@ -124,4 +136,5 @@ if __name__ == "__main__":
         for its_name, holds in measure().items():
             print(f"{'yes' if holds else 'NO '}  {its_name}")
     refuse_elsewhere()
-    print("a throw-away machine")
+    print("a throw-away machine", *sys.argv[1:], flush=True)
+    sys.exit(77)  # not 0: that one comes too easily

@@ -2,6 +2,7 @@
 
 import sys
 import unittest
+import unittest.mock
 
 import expected
 import guard
@@ -12,11 +13,13 @@ import verdict
 class Rest(unittest.TestCase):
     def test_safety_catch(self):
         good = dict(guard.NEEDED)
-        self.assertTrue(guard.hosted(good))
+        self.assertTrue(guard.on_github(good, lambda: True))
+        for answer in (False, None, "1"):
+            self.assertFalse(guard.on_github(good, lambda answer=answer: answer))
         for name in good:
             for value in ("", "TRUE ", "True", None):
                 changed = {k: v for k, v in {**good, name: value}.items() if v is not None}
-                self.assertFalse(guard.hosted(changed), changed)
+                self.assertFalse(guard.on_github(changed, lambda: True), changed)
 
     @unittest.skipUnless(sys.platform == "win32", "only there")
     def test_the_sandbox_needs_the_word_and_every_fact(self):
@@ -44,13 +47,19 @@ class Rest(unittest.TestCase):
         self.assertTrue(guard.same_computer(note % guard.hashed("Outside"), ""))
 
     def test_ticket(self):
-        self.assertTrue(ticket.holds(dict(guard.NEEDED)))
-        windows = sys.platform == "win32"
-        for written, now, good in (("5", 5, True), ("5", 5 + ticket.MOST_MS, True), ("5", 6 + ticket.MOST_MS, False),
-                                   ("5", 4, False), ("", 5, False), ("-5", 5, False), ("x", 5, False)):
-            self.assertEqual(ticket.holds({ticket.ASKED: f"{ticket.WORD}:{written}"}, now), good and windows, (written, now))
-        for other in ({}, {ticket.ASKED: ticket.WORD}, {ticket.ASKED: "other:5"}):
-            self.assertFalse(ticket.holds(other, 5), other)
+        for written, at, good in (("5", 5, True), ("5", 5 + ticket.MOST_MS, True), ("5", 6 + ticket.MOST_MS, False),
+                                  ("5", 4, False), ("", 5, False), ("-5", 5, False), ("x", 5, False)):
+            self.assertEqual(ticket.holds({ticket.TICKET: written}, at), good, (written, at))
+        self.assertTrue(ticket.holds(ticket.write()))
+        self.assertFalse(ticket.holds({}))
+        self.assertFalse(ticket.holds(dict(guard.NEEDED)))  # left behind somewhere
+
+    @unittest.skipUnless(sys.platform == "win32", "only there")
+    def test_only_a_real_refusal_shuts_the_folder(self):
+        def full(*_):
+            raise OSError(28, "no space")
+        with unittest.mock.patch.object(guard.Path, "write_text", full), self.assertRaises(OSError):
+            guard.cannot_write(guard.Path("."))
 
     def test_every_attempt_has_expected_refusals(self):
         for system in (expected.U22, *expected.EACH_WINDOWS, *expected.MACS):

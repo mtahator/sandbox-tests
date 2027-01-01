@@ -12,6 +12,8 @@ import threading
 import time
 from pathlib import Path
 
+import guard
+
 GB = 1 << 30
 WINDOWS = sys.platform == "win32"
 PROGRAM = os.environ.get("QL_PLACE", "")
@@ -29,6 +31,7 @@ def check():
 
 
 def clean():
+    guard.refuse_elsewhere()
     subprocess.run([PROGRAM, "clean"], check=True, timeout=60)
 
 

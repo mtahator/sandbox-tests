@@ -13,6 +13,8 @@ import sys
 import threading
 from pathlib import Path
 
+import guard
+
 HERE = Path(__file__).resolve().parent
 WINDOWS, MAC = sys.platform == "win32", sys.platform == "darwin"
 
@@ -37,6 +39,7 @@ def release():
 
 class World:
     def __init__(self, base, environment):
+        guard.refuse_elsewhere()  # every attack needs a world
         self.mark = "ql-" + secrets.token_hex(8)
         self.base, self.environment = Path(base), str(environment)
         for name in ("home/keys/marker", "project/control/marker", "project/runs/other/out/marker",
